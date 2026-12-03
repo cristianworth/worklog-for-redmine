@@ -242,8 +242,11 @@ export function createBusinessmapClient(
       : fetch);
 
   const boardNames = new Map<number, { name: string; expiresAt: number }>();
+  let cachedAccount: { value: { id: number; scope: string }; expiresAt: number } | null = null;
+  let cachedActivities: { value: { id: number; name: string }[]; expiresAt: number } | null = null;
   let perMinuteRemaining: number | null = null;
   let perHourRemaining: number | null = null;
+  let minuteWindowStartAt: number | null = null;
   let minuteWindowResumeAt = 0;
   let activePace: Promise<void> | null = null;
 
@@ -251,9 +254,20 @@ export function createBusinessmapClient(
     const perMin = parseRateLimitHeader(headers, "x-ratelimit-perminute-remaining");
     const perHour = parseRateLimitHeader(headers, "x-ratelimit-perhour-remaining");
     if (perMin !== null) {
+      const currentTime = now();
+      if (
+        minuteWindowStartAt === null ||
+        (perMinuteRemaining !== null && perMin > perMinuteRemaining) ||
+        currentTime - minuteWindowStartAt >= 61000
+      ) {
+        minuteWindowStartAt = currentTime;
+      }
       perMinuteRemaining = perMin;
       if (perMin <= 1) {
-        minuteWindowResumeAt = Math.max(minuteWindowResumeAt, now() + 61000);
+        const remainingWindow = minuteWindowStartAt + 61000 - currentTime;
+        const targetDelay =
+          remainingWindow > 1000 ? Math.min(remainingWindow, 61000) : 5000;
+        minuteWindowResumeAt = Math.max(minuteWindowResumeAt, currentTime + targetDelay);
       }
     }
     if (perHour !== null) perHourRemaining = perHour;
@@ -276,11 +290,13 @@ export function createBusinessmapClient(
       if (delay > 0) {
         activePace = wait(Math.min(delay, 65000)).finally(() => {
           perMinuteRemaining = null;
+          minuteWindowStartAt = null;
           activePace = null;
         });
         await activePace;
       } else {
         perMinuteRemaining = null;
+        minuteWindowStartAt = null;
       }
     }
   }
@@ -454,27 +470,40 @@ export function createBusinessmapClient(
       };
     },
     async check() {
-      const data = await get("me");
-      if (!positiveId(data?.data?.user_id))
+      let data: any;
+      try {
+        data = await get("me");
+      } catch (error) {
+        cachedAccount = null;
+        throw error;
+      }
+      if (!positiveId(data?.data?.user_id)) {
+        cachedAccount = null;
         throw new BusinessmapError(
           "invalid_response",
           "A resposta não confirmou uma conta autenticada no Businessmap.",
         );
+      }
       return { authenticated: true };
     },
     async account() {
+      if (cachedAccount && cachedAccount.expiresAt > now()) {
+        return cachedAccount.value;
+      }
       const data = await get("me");
       if (!positiveId(data?.data?.user_id))
         throw new BusinessmapError(
           "invalid_response",
           "A API do Businessmap não confirmou a conta atual.",
         );
-      return {
+      const value = {
         id: data.data.user_id as number,
         scope: createHash("sha256")
           .update(JSON.stringify(["businessmap", config?.baseUrl, data.data.user_id]))
           .digest("hex"),
       };
+      cachedAccount = { value, expiresAt: now() + 30 * 1000 };
+      return value;
     },
     async issue(id: string): Promise<ProviderIssue> {
       if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))
@@ -507,6 +536,9 @@ export function createBusinessmapClient(
       };
     },
     async availableActivities(_projectId: number) {
+      if (cachedActivities && cachedActivities.expiresAt > now()) {
+        return cachedActivities.value;
+      }
       const data = await get("loggedTimeCategories?is_enabled=1");
       const items = data?.data;
       if (!Array.isArray(items))
@@ -527,12 +559,14 @@ export function createBusinessmapClient(
           "invalid_response",
           "O catálogo remoto de categorias do Businessmap é inválido.",
         );
-      return items
+      const value = items
         .filter((item) => item.is_enabled !== 0)
         .map((item) => ({
           id: item.category_id as number,
           name: item.label as string,
         }));
+      cachedActivities = { value, expiresAt: now() + 30 * 1000 };
+      return value;
     },
     validateSnapshot: validateBusinessmapSnapshot,
     async existingTimeEntries(snapshot: SubmissionSnapshot) {

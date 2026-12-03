@@ -665,4 +665,87 @@ describe("Businessmap contract and validation", () => {
     expect(postResult.state).toBe("rejected");
     expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
   });
+
+  it("caches account and global categories for 30s (while check stays live) and waits only the remaining window time", async () => {
+    let clock = 1_000_000;
+    const waits: number[] = [];
+    const wait = vi.fn(async (ms: number) => {
+      waits.push(ms);
+      clock += ms;
+    });
+    const request = vi
+      .fn<typeof fetch>()
+      // t = 0s: account() -> remaining=29 starts the 1-minute window
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { user_id: 42 } }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-ratelimit-perminute-remaining": "29",
+          },
+        }),
+      )
+      // t = 10s: availableActivities() -> cached for 30s
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [{ category_id: 2, label: "Desenvolvimento", is_enabled: 1 }],
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "x-ratelimit-perminute-remaining": "28",
+            },
+          },
+        ),
+      )
+      // t = 35s: check() ALWAYS calls /me live, and returns remaining=1 -> only 26s left in window!
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { user_id: 42 } }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-ratelimit-perminute-remaining": "1",
+          },
+        }),
+      )
+      // After 26s wait (t = 61s): account() cache expired, fetches fresh /me
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { user_id: 42 } }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-ratelimit-perminute-remaining": "29",
+          },
+        }),
+      );
+
+    const client = createBusinessmapClient(config, request, {
+      wait,
+      now: () => clock,
+    });
+    expect((await client.account()).id).toBe(42);
+    clock += 10_000;
+    // Cached account within 30s (no second /me call)
+    expect((await client.account()).id).toBe(42);
+    expect(await client.availableActivities(37)).toEqual([
+      { id: 2, name: "Desenvolvimento" },
+    ]);
+    // Cached categories within 30s (no second /loggedTimeCategories call)
+    expect(await client.availableActivities(38)).toEqual([
+      { id: 2, name: "Desenvolvimento" },
+    ]);
+    expect(request).toHaveBeenCalledTimes(2);
+
+    // Advance to t = 35s: check() still calls /me live (not cached), receives remaining=1
+    clock = 1_035_000;
+    expect(await client.check()).toEqual({ authenticated: true });
+    expect(request).toHaveBeenCalledTimes(3);
+
+    // Next call waits ONLY 26s (1_061_000 - 1_035_000), not 61s!
+    expect((await client.account()).id).toBe(42);
+    expect(waits).toEqual([26_000]);
+    expect(request).toHaveBeenCalledTimes(4);
+  });
 });
