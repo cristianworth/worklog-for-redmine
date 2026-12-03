@@ -206,7 +206,7 @@ describe("Businessmap contract and validation", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
-          pagination: { all_pages: 2, current_page: 1, results_per_page: 200 },
+          pagination: { all_pages: 2, current_page: 1, results_per_page: 1 },
           data: [
             {
               logged_time_id: 500,
@@ -222,7 +222,7 @@ describe("Businessmap contract and validation", () => {
       )
       .mockResolvedValueOnce(
         jsonResponse({
-          pagination: { all_pages: 2, current_page: 2, results_per_page: 200 },
+          pagination: { all_pages: 2, current_page: 2, results_per_page: 1 },
           data: [
             {
               logged_time_id: 501,
@@ -262,13 +262,13 @@ describe("Businessmap contract and validation", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
-          pagination: { all_pages: 2, current_page: 1, results_per_page: 200 },
+          pagination: { all_pages: 2, current_page: 1, results_per_page: 1 },
           data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
         }),
       )
       .mockResolvedValueOnce(
         jsonResponse({
-          pagination: { all_pages: 2, current_page: 1, results_per_page: 200 },
+          pagination: { all_pages: 2, current_page: 1, results_per_page: 1 },
           data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
         }),
       );
@@ -281,13 +281,13 @@ describe("Businessmap contract and validation", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
-          pagination: { all_pages: 2, current_page: 1, results_per_page: 200 },
+          pagination: { all_pages: 2, current_page: 1, results_per_page: 1 },
           data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
         }),
       )
       .mockResolvedValueOnce(
         jsonResponse({
-          pagination: { all_pages: 3, current_page: 2, results_per_page: 200 },
+          pagination: { all_pages: 3, current_page: 2, results_per_page: 1 },
           data: [{ logged_time_id: 501, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
         }),
       );
@@ -312,6 +312,49 @@ describe("Businessmap contract and validation", () => {
     );
     await expect(
       createBusinessmapClient(config, incoherentZeroRequest).existingTimeEntries(snapshot),
+    ).rejects.toThrow(/incoerente/i);
+
+    // Short intermediate page (fewer rows than results_per_page when more pages remain) must fail.
+    const shortIntermediateRequest = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          pagination: { all_pages: 2, current_page: 1, results_per_page: 200 },
+          data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+        }),
+      );
+    await expect(
+      createBusinessmapClient(config, shortIntermediateRequest).existingTimeEntries(snapshot),
+    ).rejects.toThrow(/incompleta/i);
+
+    // Empty final page when all_pages >= 2 must fail.
+    const emptyFinalPageRequest = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          pagination: { all_pages: 2, current_page: 1, results_per_page: 1 },
+          data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          pagination: { all_pages: 2, current_page: 2, results_per_page: 1 },
+          data: [],
+        }),
+      );
+    await expect(
+      createBusinessmapClient(config, emptyFinalPageRequest).existingTimeEntries(snapshot),
+    ).rejects.toThrow(/incoerente/i);
+
+    // Empty single page declaring all_pages: 1 must also fail (empty result uses all_pages: 0).
+    const emptySinglePageRequest = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        pagination: { all_pages: 1, current_page: 1, results_per_page: 200 },
+        data: [],
+      }),
+    );
+    await expect(
+      createBusinessmapClient(config, emptySinglePageRequest).existingTimeEntries(snapshot),
     ).rejects.toThrow(/incoerente/i);
   });
 

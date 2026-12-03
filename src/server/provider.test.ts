@@ -390,4 +390,102 @@ describe("multi-provider selection, isolation and route boundaries", () => {
       store.close();
     }
   });
+
+  it("blocks Businessmap submission before POST when loggedTime pagination is short or ends with an empty page", async () => {
+    const scenarios = [
+      {
+        name: "short intermediate page",
+        pages: [
+          {
+            pagination: { all_pages: 2, current_page: 1, results_per_page: 200 },
+            data: [{ logged_time_id: 901, card_id: 2111, user_id: 7, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+          },
+          {
+            pagination: { all_pages: 2, current_page: 2, results_per_page: 200 },
+            data: [{ logged_time_id: 902, card_id: 2111, user_id: 7, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+          },
+        ],
+      },
+      {
+        name: "empty final page with all_pages=2",
+        pages: [
+          {
+            pagination: { all_pages: 2, current_page: 1, results_per_page: 1 },
+            data: [{ logged_time_id: 901, card_id: 2111, user_id: 7, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+          },
+          {
+            pagination: { all_pages: 2, current_page: 2, results_per_page: 1 },
+            data: [],
+          },
+        ],
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const { store } = tempStore();
+      let postCount = 0;
+      let loggedTimeCall = 0;
+      const bmFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (init?.method === "POST") {
+          postCount++;
+          return Response.json({ data: { logged_time_id: 9999 } });
+        }
+        if (url.endsWith("/me")) return Response.json({ data: { user_id: 7 } });
+        if (url.endsWith("/cards/2111"))
+          return Response.json({ data: { card_id: 2111, title: "Card BM", board_id: 37, section: 3 } });
+        if (url.endsWith("/boards/37")) return Response.json({ data: { name: "Board 37" } });
+        if (url.includes("/loggedTimeCategories"))
+          return Response.json({ data: [{ category_id: 2, label: "Desenvolvimento", is_enabled: 1 }] });
+        if (url.includes("/loggedTime?")) {
+          const page = Number(new URL(url).searchParams.get("page") ?? "1");
+          loggedTimeCall++;
+          return Response.json(scenario.pages[page - 1] ?? scenario.pages[0]);
+        }
+        return Response.json({}, { status: 404 });
+      });
+      try {
+        store.saveActivities(
+          { revision: 0, activities: [{ activityId: 2, name: "Desenvolvimento" }] },
+          "businessmap",
+        );
+        const day = store.save({
+          date: "2026-11-23",
+          revision: 0,
+          entries: [
+            {
+              id: "bm-row",
+              issue: "2111",
+              minutes: 60,
+              activity: "Desenvolvimento",
+              comment: `Cenário ${scenario.name}`,
+            },
+          ],
+        });
+        const base = await listen(
+          createApp(
+            store,
+            createBusinessmapClient(
+              { baseUrl: "https://bm.example.test/api/v2/", apiKey: "bm-key" },
+              bmFetch,
+            ),
+          ),
+        );
+        const prep = await fetch(`${base}/api/submissions/prepare`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            date: "2026-11-23",
+            entryId: "bm-row",
+            revision: day.revision,
+          }),
+        });
+        expect(prep.status).toBe(502);
+        expect(loggedTimeCall).toBeGreaterThanOrEqual(1);
+        expect(postCount).toBe(0);
+      } finally {
+        store.close();
+      }
+    }
+  });
 });

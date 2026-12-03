@@ -507,10 +507,15 @@ export function createBusinessmapClient(
           );
         }
         const totalPages = expectedAllPages;
-        if (list.length > resultsPerPage)
+        if (list.length === 0 || list.length > resultsPerPage)
           throw new BusinessmapError(
             "invalid_response",
-            "A página de lançamentos do Businessmap excedeu o limite declarado. Nenhum envio será iniciado.",
+            "A consulta de lançamentos do Businessmap retornou uma página incoerente. Nenhum envio será iniciado.",
+          );
+        if (page < totalPages && list.length < resultsPerPage)
+          throw new BusinessmapError(
+            "invalid_response",
+            "A consulta de lançamentos do Businessmap foi incompleta. Nenhum envio será iniciado.",
           );
         for (const entry of list) {
           if (
@@ -521,11 +526,6 @@ export function createBusinessmapClient(
           }
         }
         if (page >= totalPages) return ids;
-        if (!list.length)
-          throw new BusinessmapError(
-            "invalid_response",
-            "A consulta de lançamentos foi incompleta. Nenhum envio será iniciado.",
-          );
       }
       throw new BusinessmapError(
         "invalid_response",
