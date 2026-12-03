@@ -36,6 +36,10 @@ Dias totalmente apropriados iniciam com tarefas recolhidas. Dias vazios, parcial
 
 Salve as alterações do dia, clique em **Remover linha** e confira tarefa, data e duração. **Excluir do Redmine e do Worklog** exclui o lançamento de horas e remove a linha local após confirmação remota; a tarefa/card e o recibo de auditoria são preservados. Cancelar não altera dados. Falha ou incerteza mantém a linha protegida: use **Ver resultado → Conferir exclusão**, sem repetir automaticamente a operação. [Limites, histórico e recuperação](time-entry-deletion.md).
 
+## Exportar apontamentos
+
+**Exportar CSV**, no painel do período, baixa um arquivo local com os apontamentos salvos do período exibido, sem alterar dados nem enviar nada. Edições não salvas ficam de fora. Colunas, escape e unidade da duração: [exportação CSV](csv-export.md).
+
 ## Envio e recuperação
 
 1. Salve os dias. Escolha **Enviar dia** ou marque linhas/dias e use **Enviar selecionados**. Uma linha também usa a revisão de lote; o limite é 100 linhas por seleção.

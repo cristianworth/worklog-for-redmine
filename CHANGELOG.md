@@ -12,6 +12,13 @@ Histórico das versões. Criado em 23/10/2026 com a base anterior ao modelo regi
 - Antes de cada commit/merge, ler este arquivo e avaliar uma versão proporcional à entrega. Em 25/10/2026, Cristian delegou ao agente a decisão de versão neste projeto e pediu push automático dos commits coesos, sem nova confirmação rotineira. Commits e pushes seguem o escopo autorizado na branch de trabalho e o [processo de contribuição](CONTRIBUTING.md#issues-and-pull-requests); integração exige aprovação do diff e autorização próprias. Não incrementar a versão por commit da mesma entrega. Publicação e dados reais continuam sujeitos ao escopo autorizado.
 - Nunca incluir credenciais, planilhas privadas, bancos, backups ou dados reais nos registros, tags e arquivos distribuídos.
 
+## [0.14.0] — 2026-12-03
+
+- **Exportar CSV** no painel **Período de trabalho** baixa os apontamentos salvos do período exibido em CSV UTF-8 sem BOM (`worklog-AAAA-MM-DD_AAAA-MM-DD.csv`), com delimitador vírgula, separador CRLF, escape RFC 4180 e colunas `date`, `issue`, `duration_minutes`, `duration`, `activity`, `activity_id` e `comment`. Fecha a issue #11.
+- Ordena por data crescente e ordem salva no dia; inclui sábados e domingos já salvos no intervalo e gera apenas cabeçalhos quando o período está vazio.
+- Preserva edições pendentes, recibos e estado de envio; avisa quantos dias do período têm edições não salvas fora do arquivo e mantém leitura isolada por modo (demo no navegador ou banco local, sem chamadas ao Redmine).
+- Documentação atualizada em [docs/csv-export.md](docs/csv-export.md), [docs/local-usage.md](docs/local-usage.md), [docs/README.md](docs/README.md) e [README.md](README.md); versão exibida deriva do manifest.
+
 ## [0.13.0] — 2026-11-24
 
 - **Remover linha** permite excluir uma apropriação com confirmação explícita de tarefa, data e duração, removendo o lançamento de horas do Redmine e a linha do Worklog. A tarefa/card permanece intacta. Resolve a issue #7.

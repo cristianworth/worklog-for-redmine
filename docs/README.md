@@ -16,6 +16,7 @@ Comece pelo [README do projeto](../README.md) para experimentar a demo ou instal
 | Configurar cópias de dias recorrentes | [Modelo do dia](day-template.md) |
 | Entender recibos e conferência | [Situação dos apontamentos](appropriation-status-plan.md) |
 | Excluir uma linha apropriada e conferir falhas | [Exclusão de lançamentos](time-entry-deletion.md) |
+| Exportar apontamentos salvos em CSV | [Exportação CSV](csv-export.md) |
 | Contribuir ou relatar um problema | [Contributing](../CONTRIBUTING.md) e [segurança](../SECURITY.md) |
 
 ## Status e referências históricas

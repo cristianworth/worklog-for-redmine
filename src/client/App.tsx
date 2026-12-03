@@ -1,4 +1,10 @@
 import { DayTemplateEditor } from "./DayTemplateEditor";
+import { downloadTextFile } from "./download";
+import {
+  buildWorklogCsv,
+  worklogExportFileName,
+  worklogExportMimeType,
+} from "../shared/worklog-export";
 import {
   instantiateDayTemplate,
   type DayTemplate,
@@ -19,6 +25,7 @@ import {
   ArrowRight,
   CalendarRange,
   Database,
+  Download,
   FlaskConical,
   ChevronDown,
   Check,
@@ -106,6 +113,8 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   const [error, setError] = useState("");
   const [filterError, setFilterError] = useState("");
   const [message, setMessage] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportStatus, setExportStatus] = useState("");
   const [preferenceNotice, setPreferenceNotice] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -342,6 +351,8 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     return () => controller.abort();
   }, [data, period.from, effectiveEnd, retry]);
 
+  useEffect(() => setExportStatus(""), [period.from, effectiveEnd]);
+
   useEffect(() => {
     try {
       localStorage.setItem(storageKey, JSON.stringify(period));
@@ -442,6 +453,38 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function exportPeriod() {
+    if (!activeRange || exporting) return;
+    const { from, to } = activeRange;
+    setExporting(true);
+    setExportStatus("");
+    try {
+      // Read persisted data again: unsaved edits stay out of the file.
+      const [days, catalog] = await Promise.all([
+        data.readDays(from, to),
+        data.readActivities(),
+      ]);
+      if (days.some((day) => day.date < from || day.date > to))
+        throw new Error("A resposta não corresponde ao período solicitado.");
+      downloadTextFile(
+        worklogExportFileName(from, to),
+        buildWorklogCsv(days, catalog.activities),
+        worklogExportMimeType,
+      );
+      const rows = days.reduce((sum, day) => sum + day.entries.length, 0);
+      const unsaved = editor.dirtyDates.filter((date) => date >= from && date <= to).length;
+      setExportStatus(
+        `${rows === 0 ? "Nenhum apontamento salvo neste período. O arquivo tem apenas os cabeçalhos." : `${rows} ${rows === 1 ? "linha salva exportada" : "linhas salvas exportadas"}.`}${unsaved ? ` ${unsaved === 1 ? "1 dia com edições não salvas" : `${unsaved} dias com edições não salvas`} ficou fora do arquivo.` : ""}`,
+      );
+    } catch (error) {
+      setExportStatus(
+        error instanceof Error ? error.message : "Não foi possível exportar o período.",
+      );
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -690,6 +733,15 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
                 Até hoje<small>Acompanha a data atual</small>
               </span>
             </label>
+            <button
+              className="button secondary export-button"
+              disabled={loading || saving || loadFailed || exporting || !activeRange}
+              onClick={exportPeriod}
+              aria-describedby="export-status"
+            >
+              <Download size={16} aria-hidden="true" />
+              Exportar CSV
+            </button>
             <span className="period-auto" role="status">
               {loading ? (
                 <>
@@ -709,6 +761,10 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
               {filterError}
             </p>
           )}
+          <p className="export-status" id="export-status" role="status">
+            {exportStatus ||
+              "Exporta só os apontamentos salvos do período exibido, em arquivo local. Edições não salvas ficam de fora."}
+          </p>
         </section>
 
         <div className="draft-toolbar">
