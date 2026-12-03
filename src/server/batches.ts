@@ -7,7 +7,7 @@ import {
 } from "../shared/batches";
 import { ConflictError, type openDraftStore } from "./storage";
 import { SubmissionError, type createSubmissionService } from "./submissions";
-import { RedmineError } from "./redmine";
+import { ProviderError } from "./provider";
 
 export function createBatchService(
   store: ReturnType<typeof openDraftStore>,
@@ -59,12 +59,14 @@ export function createBatchService(
       updatedAt: now,
       message: "Revise todas as linhas. Nenhuma criação foi solicitada.",
     };
+    const reader = submissions.createReader();
     for (const selection of entries) {
       try {
         const record = await submissions.prepare(
           selection.date,
           selection.entryId,
           selection.revision,
+          reader,
         );
         value.items.push({
           selection,
@@ -81,7 +83,7 @@ export function createBatchService(
             selection,
             error instanceof ConflictError ||
             error instanceof SubmissionError ||
-            error instanceof RedmineError
+            error instanceof ProviderError
               ? error.message
               : "Não foi possível revisar esta linha. Nenhum envio foi iniciado.",
           ),

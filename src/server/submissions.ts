@@ -90,14 +90,42 @@ export function createSubmissionService(
       throw new SubmissionError(providerValidationError);
     return snapshot;
   }
+  function createReader(): Pick<
+    TimeTrackingProvider,
+    "account" | "issue" | "availableActivities"
+  > {
+    let account: ReturnType<TimeTrackingProvider["account"]> | undefined;
+    const issues = new Map<string, ReturnType<TimeTrackingProvider["issue"]>>();
+    const activities = new Map<
+      number,
+      ReturnType<TimeTrackingProvider["availableActivities"]>
+    >();
+    return {
+      account: () => (account ??= provider.account()),
+      issue: (id: string) => {
+        if (!issues.has(id)) issues.set(id, provider.issue(id));
+        return issues.get(id)!;
+      },
+      availableActivities: (id: number) => {
+        const key = provider.id === "businessmap" ? 0 : id;
+        if (!activities.has(key))
+          activities.set(key, provider.availableActivities(id));
+        return activities.get(key)!;
+      },
+    };
+  }
   async function prepare(
     date: string,
     entryId: string,
     revision: number,
+    reader: Pick<
+      TimeTrackingProvider,
+      "account" | "issue" | "availableActivities"
+    > = provider,
   ): Promise<SubmissionRecord> {
     const previous = store.submissionForEntry(date, entryId);
     if (previous && isSubmissionLocked(previous.state)) return previous;
-    const snapshot = await context(date, entryId, revision);
+    const snapshot = await context(date, entryId, revision, reader);
     const existing = await provider.existingTimeEntries(snapshot);
     const fingerprint = submissionFingerprint(snapshot);
     const now = new Date().toISOString();
@@ -141,24 +169,7 @@ export function createSubmissionService(
   }
   async function preflight(ids: string[]): Promise<Map<string, string>> {
     // Fresh reads for this confirmation only; the editor's lookup cache cannot authorize a send.
-    let account: ReturnType<TimeTrackingProvider["account"]> | undefined;
-    const issues = new Map<string, ReturnType<TimeTrackingProvider["issue"]>>();
-    const activities = new Map<
-      number,
-      ReturnType<TimeTrackingProvider["availableActivities"]>
-    >();
-    const reader = {
-      account: () => (account ??= provider.account()),
-      issue: (id: string) => {
-        if (!issues.has(id)) issues.set(id, provider.issue(id));
-        return issues.get(id)!;
-      },
-      availableActivities: (id: number) => {
-        if (!activities.has(id))
-          activities.set(id, provider.availableActivities(id));
-        return activities.get(id)!;
-      },
-    };
+    const reader = createReader();
     const errors = new Map<string, string>();
     for (const id of ids) {
       try {
@@ -322,5 +333,5 @@ export function createSubmissionService(
       });
     }
   }
-  return { prepare, preflight, send, reconcile, verify };
+  return { createReader, prepare, preflight, send, reconcile, verify };
 }

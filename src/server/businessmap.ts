@@ -197,10 +197,40 @@ function cardSectionName(card: any): { id: number; name: string } {
   return { id: 1, name: "Ativo" };
 }
 
+export interface BusinessmapClientOptions {
+  wait?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+const defaultWait = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function parseRateLimitHeader(headers: Headers, name: string): number | null {
+  const raw = headers.get(name)?.trim();
+  if (!raw || !/^-?\d+$/.test(raw)) return null;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+function parseRetryAfterMs(response: Response, body?: any): number {
+  const fromBody = Number(body?.error?.details?.retry_after);
+  if (Number.isFinite(fromBody) && fromBody > 0) {
+    return Math.min(Math.max(Math.ceil(fromBody) + 1, 1), 65) * 1000;
+  }
+  const fromHeader = Number(response.headers.get("retry-after")?.trim());
+  if (Number.isFinite(fromHeader) && fromHeader > 0) {
+    return Math.min(Math.max(Math.ceil(fromHeader) + 1, 1), 65) * 1000;
+  }
+  return 61000;
+}
+
 export function createBusinessmapClient(
   config: BusinessmapConfig | null,
   injectedRequest?: typeof fetch,
+  options: BusinessmapClientOptions = {},
 ): TimeTrackingProvider {
+  const wait = options.wait ?? defaultWait;
+  const now = options.now ?? Date.now;
   const request =
     injectedRequest ??
     (config?.allowInvalidCertificate
@@ -210,6 +240,50 @@ export function createBusinessmapClient(
           label: "Businessmap",
         })
       : fetch);
+
+  const boardNames = new Map<number, { name: string; expiresAt: number }>();
+  let perMinuteRemaining: number | null = null;
+  let perHourRemaining: number | null = null;
+  let minuteWindowResumeAt = 0;
+  let activePace: Promise<void> | null = null;
+
+  function recordRateLimits(headers: Headers) {
+    const perMin = parseRateLimitHeader(headers, "x-ratelimit-perminute-remaining");
+    const perHour = parseRateLimitHeader(headers, "x-ratelimit-perhour-remaining");
+    if (perMin !== null) {
+      perMinuteRemaining = perMin;
+      if (perMin <= 1) {
+        minuteWindowResumeAt = Math.max(minuteWindowResumeAt, now() + 61000);
+      }
+    }
+    if (perHour !== null) perHourRemaining = perHour;
+  }
+
+  async function paceBeforeRequest() {
+    if (perHourRemaining !== null && perHourRemaining <= 1) {
+      throw new BusinessmapError(
+        "rate_limited",
+        "Limite por hora do Businessmap atingido. Aguarde antes de tentar novamente.",
+        429,
+      );
+    }
+    if (activePace) {
+      await activePace;
+      return;
+    }
+    if (perMinuteRemaining !== null && perMinuteRemaining <= 1) {
+      const delay = minuteWindowResumeAt - now();
+      if (delay > 0) {
+        activePace = wait(Math.min(delay, 65000)).finally(() => {
+          perMinuteRemaining = null;
+          activePace = null;
+        });
+        await activePace;
+      } else {
+        perMinuteRemaining = null;
+      }
+    }
+  }
 
   async function readJson(response: Response): Promise<any> {
     const type =
@@ -258,7 +332,7 @@ export function createBusinessmapClient(
     }
   }
 
-  async function get(path: string): Promise<any> {
+  async function get(path: string, allowRateLimitRetry = true): Promise<any> {
     if (!config)
       throw new BusinessmapError(
         "not_configured",
@@ -271,6 +345,7 @@ export function createBusinessmapClient(
         "Configure BUSINESSMAP_API_KEY antes de acessar o Businessmap.",
         503,
       );
+    await paceBeforeRequest();
     let response: Response;
     try {
       response = await request(new URL(path, config.baseUrl), {
@@ -285,6 +360,7 @@ export function createBusinessmapClient(
     } catch (error) {
       throw businessmapNetworkError(error);
     }
+    recordRateLimits(response.headers);
     const fail = async (error: BusinessmapError): Promise<never> => {
       await response.body?.cancel();
       throw error;
@@ -319,7 +395,18 @@ export function createBusinessmapClient(
           404,
         ),
       );
-    if (response.status === 429)
+    if (response.status === 429) {
+      if (allowRateLimitRetry) {
+        let errorBody: any;
+        try {
+          errorBody = await readJson(response);
+        } catch {
+          await response.body?.cancel();
+        }
+        await wait(parseRetryAfterMs(response, errorBody));
+        perMinuteRemaining = null;
+        return get(path, false);
+      }
       return fail(
         new BusinessmapError(
           "rate_limited",
@@ -327,6 +414,7 @@ export function createBusinessmapClient(
           429,
         ),
       );
+    }
     if (!response.ok)
       return fail(
         new BusinessmapError(
@@ -338,10 +426,16 @@ export function createBusinessmapClient(
   }
 
   async function resolveBoardName(boardId: number): Promise<string> {
+    const cached = boardNames.get(boardId);
+    if (cached && cached.expiresAt > now()) return cached.name;
     try {
       const data = await get(`boards/${boardId}`);
       const name = data?.data?.name;
-      if (typeof name === "string" && name.trim()) return name.trim();
+      if (typeof name === "string" && name.trim()) {
+        const trimmed = name.trim();
+        boardNames.set(boardId, { name: trimmed, expiresAt: now() + 5 * 60 * 1000 });
+        return trimmed;
+      }
     } catch {
       /* Missing board-read permission must not block card lookup when card_id and board_id are valid. */
     }
@@ -578,6 +672,18 @@ export function createBusinessmapClient(
           message: validationError,
         };
       }
+      try {
+        await paceBeforeRequest();
+      } catch (error) {
+        if (error instanceof BusinessmapError) {
+          return {
+            state: "rejected",
+            remoteId: null,
+            message: error.message,
+          };
+        }
+        throw error;
+      }
       let remoteId: number | null = null;
       try {
         const response = await request(new URL("loggedTime", config.baseUrl), {
@@ -597,6 +703,7 @@ export function createBusinessmapClient(
             comment: snapshot.comment,
           }),
         });
+        recordRateLimits(response.headers);
         if (response.status === 429) {
           await response.body?.cancel();
           return {

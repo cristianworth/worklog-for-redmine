@@ -573,4 +573,96 @@ describe("Businessmap contract and validation", () => {
     });
     expect(await client.deleteTimeEntry(90)).toBe("rejected");
   });
+
+  it("caches board names, paces before requests when per-minute quota is exhausted, and retries GET once on 429 without ever retrying POST", async () => {
+    const waits: number[] = [];
+    const wait = vi.fn(async (ms: number) => {
+      waits.push(ms);
+    });
+    const snapshot = sampleSnapshot({ minutes: 60 });
+    const request = vi
+      .fn<typeof fetch>()
+      // Card 2111 -> board 37 (caches board name)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { card_id: 2111, title: "Card A", board_id: 37, section: 3 },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "x-ratelimit-perminute-remaining": "10",
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { name: "Quadro Orçamento" } }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-ratelimit-perminute-remaining": "9",
+          },
+        }),
+      )
+      // Card 2112 on same board 37 -> should reuse cached board name (no second /boards/37 call!)
+      // and reports remaining=1 to trigger pacing before next request.
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { card_id: 2112, title: "Card B", board_id: 37, section: 3 },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "x-ratelimit-perminute-remaining": "1",
+            },
+          },
+        ),
+      )
+      // Next GET (/me) returns 429 with retry_after=12 -> waits 13s and retries GET once.
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { details: { retry_after: 12 } } }),
+          { status: 429, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { user_id: 42 } }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-ratelimit-perminute-remaining": "28",
+          },
+        }),
+      )
+      // POST returning 429 must NEVER retry.
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "limit" } }), {
+          status: 429,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+
+    const client = createBusinessmapClient(config, request, {
+      wait,
+      now: () => 1_000_000,
+    });
+    expect((await client.issue("2111")).project.name).toBe("Quadro Orçamento");
+    expect((await client.issue("2112")).project.name).toBe("Quadro Orçamento");
+    // Only 1 /boards/37 call for 2 cards on board 37!
+    expect(
+      request.mock.calls.filter(([u]) => String(u).includes("/boards/37")),
+    ).toHaveLength(1);
+
+    expect(await client.check()).toEqual({ authenticated: true });
+    // First wait from per-minute remaining <= 1 (61s), second wait from GET 429 retry_after (13s).
+    expect(waits).toEqual([61000, 13000]);
+
+    const postResult = await client.createTimeEntry(snapshot);
+    expect(postResult.state).toBe("rejected");
+    expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  });
 });

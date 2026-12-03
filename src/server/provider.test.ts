@@ -488,4 +488,71 @@ describe("multi-provider selection, isolation and route boundaries", () => {
       }
     }
   });
+
+  it("shares account, card and global categories within Businessmap batch preparation and surfaces provider errors", async () => {
+    const { store } = tempStore();
+    try {
+      store.saveActivities(
+        { revision: 0, activities: [{ activityId: 2, name: "Desenvolvimento" }] },
+        "businessmap",
+      );
+      const day = store.save({
+        date: "2026-11-23",
+        revision: 0,
+        entries: [
+          { id: "r1", issue: "2111", minutes: 60, activity: "Desenvolvimento", comment: "Linha 1" },
+          { id: "r2", issue: "2111", minutes: 30, activity: "Desenvolvimento", comment: "Linha 2" },
+          { id: "r3", issue: "2104", minutes: 45, activity: "Desenvolvimento", comment: "Linha 3" },
+        ],
+      });
+      const bmFetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.endsWith("/me")) return Response.json({ data: { user_id: 7 } });
+        if (url.endsWith("/cards/2111"))
+          return Response.json({ data: { card_id: 2111, title: "Card 2111", board_id: 37, section: 3 } });
+        if (url.endsWith("/cards/2104"))
+          return Response.json({ data: { card_id: 2104, title: "Card 2104", board_id: 38, section: 3 } });
+        if (url.endsWith("/boards/37")) return Response.json({ data: { name: "Board 37" } });
+        if (url.endsWith("/boards/38")) return Response.json({ data: { name: "Board 38" } });
+        if (url.includes("/loggedTimeCategories"))
+          return Response.json({ data: [{ category_id: 2, label: "Desenvolvimento", is_enabled: 1 }] });
+        if (url.includes("/loggedTime?"))
+          return Response.json({
+            data: [],
+            pagination: { all_pages: 0, current_page: 1, results_per_page: 200 },
+          });
+        return Response.json({}, { status: 404 });
+      });
+      const base = await listen(
+        createApp(
+          store,
+          createBusinessmapClient(
+            { baseUrl: "https://bm.example.test/api/v2/", apiKey: "bm-key" },
+            bmFetch,
+          ),
+        ),
+      );
+      const res = await fetch(`${base}/api/submission-batches/prepare`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          entries: day.entries.map((entry) => ({
+            date: day.date,
+            entryId: entry.id,
+            revision: day.revision,
+          })),
+        }),
+      });
+      expect(res.status).toBe(200);
+      const batch = await res.json();
+      expect(batch.items.every((item: any) => item.record?.state === "prepared")).toBe(true);
+      const urls = bmFetch.mock.calls.map(([u]) => String(u));
+      // Shared across all 3 rows in the batch preparation:
+      expect(urls.filter((u) => u.endsWith("/me"))).toHaveLength(1);
+      expect(urls.filter((u) => u.endsWith("/cards/2111"))).toHaveLength(1);
+      expect(urls.filter((u) => u.includes("/loggedTimeCategories"))).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
 });
