@@ -555,4 +555,119 @@ describe("multi-provider selection, isolation and route boundaries", () => {
       store.close();
     }
   });
+
+  it("executes multi-day Businessmap batches chronologically (oldest date first) while keeping review display newest first", async () => {
+    const { store } = tempStore();
+    try {
+      store.saveActivities(
+        { revision: 0, activities: [{ activityId: 2, name: "Desenvolvimento" }] },
+        "businessmap",
+      );
+      const day23 = store.save({
+        date: "2026-11-23",
+        revision: 0,
+        entries: [
+          { id: "d23-1", issue: "2111", minutes: 60, activity: "Desenvolvimento", comment: "Dia 23 linha 1" },
+          { id: "d23-2", issue: "2111", minutes: 30, activity: "Desenvolvimento", comment: "Dia 23 linha 2" },
+        ],
+      });
+      const day24 = store.save({
+        date: "2026-11-24",
+        revision: 0,
+        entries: [
+          { id: "d24-1", issue: "2111", minutes: 50, activity: "Desenvolvimento", comment: "Dia 24 linha 1" },
+        ],
+      });
+      const posted: { date: string; comment: string }[] = [];
+      let nextId = 7000;
+      const bmFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.endsWith("/me")) return Response.json({ data: { user_id: 7 } });
+        if (url.endsWith("/cards/2111"))
+          return Response.json({ data: { card_id: 2111, title: "Card 2111", board_id: 37, section: 3 } });
+        if (url.endsWith("/boards/37")) return Response.json({ data: { name: "Board 37" } });
+        if (url.includes("/loggedTimeCategories"))
+          return Response.json({ data: [{ category_id: 2, label: "Desenvolvimento", is_enabled: 1 }] });
+        if (url.includes("/loggedTime?") && init?.method !== "POST")
+          return Response.json({
+            data: [],
+            pagination: { all_pages: 0, current_page: 1, results_per_page: 200 },
+          });
+        if (url.endsWith("/loggedTime") && init?.method === "POST") {
+          const body = JSON.parse(String(init.body));
+          posted.push({ date: body.date, comment: body.comment });
+          return Response.json({
+            data: {
+              logged_time_id: ++nextId,
+              card_id: body.card_id,
+              user_id: 7,
+              category_id: body.category_id,
+              date: body.date,
+              time: body.time,
+              comment: body.comment,
+              logged_at: "2026-12-03 20:00:00",
+            },
+          });
+        }
+        return Response.json({}, { status: 404 });
+      });
+      const base = await listen(
+        createApp(
+          store,
+          createBusinessmapClient(
+            { baseUrl: "https://bm.example.test/api/v2/", apiKey: "bm-key" },
+            bmFetch,
+          ),
+        ),
+      );
+      const prepared = await (
+        await fetch(`${base}/api/submission-batches/prepare`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            entries: [
+              { date: "2026-11-24", entryId: "d24-1", revision: day24.revision },
+              { date: "2026-11-23", entryId: "d23-1", revision: day23.revision },
+              { date: "2026-11-23", entryId: "d23-2", revision: day23.revision },
+            ],
+          }),
+        })
+      ).json();
+      // Display order remains newest date first:
+      expect(prepared.items.map((item: any) => item.selection.date)).toEqual([
+        "2026-11-24",
+        "2026-11-23",
+        "2026-11-23",
+      ]);
+
+      await fetch(`${base}/api/submission-batches/${prepared.id}/confirm`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ confirmed: true }),
+      });
+      let finalBatch = prepared;
+      for (let i = 0; i < 40; i++) {
+        finalBatch = await (
+          await fetch(`${base}/api/submission-batches/${prepared.id}`)
+        ).json();
+        if (finalBatch.state === "finished") break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(finalBatch.state).toBe("finished");
+      // Execution order sent to Businessmap is ascending (oldest date first, preserving row order within each day):
+      expect(posted).toEqual([
+        { date: "2026-11-23", comment: "Dia 23 linha 1" },
+        { date: "2026-11-23", comment: "Dia 23 linha 2" },
+        { date: "2026-11-24", comment: "Dia 24 linha 1" },
+      ]);
+      // Stored batch display order stays newest date first:
+      expect(finalBatch.items.map((item: any) => item.selection.date)).toEqual([
+        "2026-11-24",
+        "2026-11-23",
+        "2026-11-23",
+      ]);
+    } finally {
+      store.close();
+    }
+  });
 });

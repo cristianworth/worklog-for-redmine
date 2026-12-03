@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   canConfirmBatch,
+  orderBatchExecution,
   orderBatchSelection,
   validateBatchSelection,
   type SubmissionBatch,
@@ -121,7 +122,7 @@ export function createBatchService(
         store.saveBatch(value);
         return get(value.id);
       }
-      for (const item of value.items) {
+      for (const item of orderBatchExecution(value.items)) {
         if (item.record!.state !== "prepared") continue;
         try {
           const result = await submissions.send(item.record!.id);

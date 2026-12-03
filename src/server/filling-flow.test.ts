@@ -156,8 +156,8 @@ describe("global activities and submission boundaries", () => {
         payload.spent_on,
       ]),
     ).toEqual([
-      [101, "01:30", "2026-10-23"],
       [101, "00:30", "2026-10-22"],
+      [101, "01:30", "2026-10-23"],
     ]);
     expect(t.posts.every((payload) => !("status_id" in payload))).toBe(true);
   });
