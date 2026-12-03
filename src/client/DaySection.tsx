@@ -352,7 +352,13 @@ export function DaySection({
                         <button
                           className="icon-button remove-button"
                           aria-label={`Remover linha ${index + 1} em ${description}`}
-                          title={rowLocked && dirty ? "Salve as alterações deste dia antes de remover a linha apropriada" : "Remover linha"}
+                          title={
+                            rowLocked && dirty
+                              ? "Salve as alterações deste dia antes de remover a linha apropriada"
+                              : rowLocked && !onRemoveAppropriated && receipt && canDeleteSubmission(receipt)
+                                ? "A exclusão remota não está habilitada para este provedor"
+                                : "Remover linha"
+                          }
                           disabled={disabled || (rowLocked && (dirty || !onRemoveAppropriated || !receipt || !canDeleteSubmission(receipt)))}
                           onClick={() => rowLocked ? onRemoveAppropriated?.(entry.id) :
                             onChange(

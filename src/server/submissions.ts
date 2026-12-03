@@ -9,7 +9,7 @@ import {
 } from "../shared/submissions";
 import { isWorkDate } from "../shared/worklogs";
 import { ConflictError, type openDraftStore } from "./storage";
-import { RedmineError, type RedmineClient } from "./redmine";
+import { ProviderError, type TimeTrackingProvider } from "./provider";
 export class SubmissionError extends Error {
   constructor(
     message: string,
@@ -20,16 +20,17 @@ export class SubmissionError extends Error {
 }
 export function createSubmissionService(
   store: ReturnType<typeof openDraftStore>,
-  redmine: RedmineClient,
+  provider: TimeTrackingProvider,
 ) {
+  const providerLabel = provider.label;
   async function context(
     date: string,
     entryId: string,
     expectedRevision: number,
     reader: Pick<
-      RedmineClient,
-      "account" | "issue" | "projectActivities"
-    > = redmine,
+      TimeTrackingProvider,
+      "account" | "issue" | "availableActivities"
+    > = provider,
   ) {
     if (
       !isWorkDate(date) ||
@@ -52,18 +53,21 @@ export function createSubmissionService(
       reader.account(),
       reader.issue(entry.issue.trim()),
     ]);
-    const catalog = store.readActivities();
+    const catalog = store.readActivities(provider.id);
     const activity = resolveActivity(catalog.activities, entry.activity);
     if (!activity)
       throw new SubmissionError(
         "Cadastre esta atividade em Configurações antes de enviar.",
       );
-    const available = await reader.projectActivities(issue.project.id);
+    const available = await reader.availableActivities(issue.project.id);
     if (available && !available.some((a) => a.id === activity.activityId))
       throw new SubmissionError(
-        "O código da atividade não está disponível no projeto da tarefa. Confira o catálogo local.",
+        provider.id === "redmine"
+          ? "O código da atividade não está disponível no projeto da tarefa. Confira o catálogo local."
+          : `O código da atividade não está disponível no ${providerLabel}. Confira o catálogo local.`,
       );
-    return {
+    const snapshot: SubmissionSnapshot = {
+      ...(provider.id === "redmine" ? {} : { provider: provider.id }),
       date,
       entryId,
       dayRevision: day.revision,
@@ -80,7 +84,11 @@ export function createSubmissionService(
       subject: issue.subject,
       projectName: issue.project.name,
       statusName: issue.status.name,
-    } satisfies SubmissionSnapshot;
+    };
+    const providerValidationError = provider.validateSnapshot?.(snapshot);
+    if (providerValidationError)
+      throw new SubmissionError(providerValidationError);
+    return snapshot;
   }
   async function prepare(
     date: string,
@@ -90,7 +98,7 @@ export function createSubmissionService(
     const previous = store.submissionForEntry(date, entryId);
     if (previous && isSubmissionLocked(previous.state)) return previous;
     const snapshot = await context(date, entryId, revision);
-    const existing = await redmine.existingTimeEntries(snapshot);
+    const existing = await provider.existingTimeEntries(snapshot);
     const fingerprint = submissionFingerprint(snapshot);
     const now = new Date().toISOString();
     return store.putReview(
@@ -100,7 +108,7 @@ export function createSubmissionService(
         state: existing.length ? "existing" : "prepared",
         remoteId: existing.length === 1 ? existing[0] : null,
         message: existing.length
-          ? "Já existe lançamento equivalente no Redmine. Nenhum novo envio foi feito."
+          ? `Já existe lançamento equivalente no ${providerLabel}. Nenhum novo envio foi feito.`
           : "Revise os dados e confirme o envio desta linha.",
         preparedAt: now,
         updatedAt: now,
@@ -110,6 +118,7 @@ export function createSubmissionService(
   }
   function assertContext(record: SubmissionRecord, fresh: SubmissionSnapshot) {
     if (
+      (fresh.provider ?? "redmine") !== (record.snapshot.provider ?? "redmine") ||
       [
         "scope",
         "projectId",
@@ -132,21 +141,22 @@ export function createSubmissionService(
   }
   async function preflight(ids: string[]): Promise<Map<string, string>> {
     // Fresh reads for this confirmation only; the editor's lookup cache cannot authorize a send.
-    let account: ReturnType<RedmineClient["account"]> | undefined;
-    const issues = new Map<string, ReturnType<RedmineClient["issue"]>>();
-    const projects = new Map<
+    let account: ReturnType<TimeTrackingProvider["account"]> | undefined;
+    const issues = new Map<string, ReturnType<TimeTrackingProvider["issue"]>>();
+    const activities = new Map<
       number,
-      ReturnType<RedmineClient["projectActivities"]>
+      ReturnType<TimeTrackingProvider["availableActivities"]>
     >();
     const reader = {
-      account: () => (account ??= redmine.account()),
+      account: () => (account ??= provider.account()),
       issue: (id: string) => {
-        if (!issues.has(id)) issues.set(id, redmine.issue(id));
+        if (!issues.has(id)) issues.set(id, provider.issue(id));
         return issues.get(id)!;
       },
-      projectActivities: (id: number) => {
-        if (!projects.has(id)) projects.set(id, redmine.projectActivities(id));
-        return projects.get(id)!;
+      availableActivities: (id: number) => {
+        if (!activities.has(id))
+          activities.set(id, provider.availableActivities(id));
+        return activities.get(id)!;
       },
     };
     const errors = new Map<string, string>();
@@ -170,9 +180,9 @@ export function createSubmissionService(
           id,
           error instanceof ConflictError ||
             error instanceof SubmissionError ||
-            error instanceof RedmineError
+            error instanceof ProviderError
             ? error.message
-            : "Não foi possível validar esta linha. Confira o acesso ao Redmine e tente uma nova revisão.",
+            : `Não foi possível validar esta linha. Confira o acesso ao ${providerLabel} e tente uma nova revisão.`,
         );
       }
     }
@@ -204,13 +214,13 @@ export function createSubmissionService(
         record.snapshot.dayRevision,
       );
       assertContext(record, fresh);
-      const existing = await redmine.existingTimeEntries(fresh);
+      const existing = await provider.existingTimeEntries(fresh);
       if (existing.length)
         return store.finishSubmission(id, {
           state: "existing",
           remoteId: existing.length === 1 ? existing[0] : null,
           message:
-            "Já existe lançamento equivalente no Redmine. Nenhum novo envio foi feito.",
+            `Já existe lançamento equivalente no ${providerLabel}. Nenhum novo envio foi feito.`,
         });
       store.assertSnapshot(record);
     } catch (error) {
@@ -227,13 +237,13 @@ export function createSubmissionService(
     if (latest && latest.state !== "sending") return latest;
     let result;
     try {
-      result = await redmine.createTimeEntry(record.snapshot);
+      result = await provider.createTimeEntry(record.snapshot);
     } catch {
       result = {
         state: "uncertain" as const,
         remoteId: null,
         message:
-          "Não foi possível confirmar o envio iniciado. Não reenvie; confira o resultado no Redmine.",
+          `Não foi possível confirmar o envio iniciado. Não reenvie; confira o resultado no ${providerLabel}.`,
       };
     }
     return store.finishSubmission(id, result);
@@ -249,33 +259,36 @@ export function createSubmissionService(
       Date.now() - Date.parse(record.updatedAt) < 60000
     )
       return record;
-    const account = await redmine.account();
-    if (account.scope !== record.snapshot.scope)
+    const account = await provider.account();
+    if (
+      account.scope !== record.snapshot.scope ||
+      (record.snapshot.provider ?? "redmine") !== provider.id
+    )
       throw new ConflictError(
         "A conta ou o servidor mudou. Confira o envio usando a configuração original.",
       );
     const remoteId =
       record.remoteId ??
       (await (async () => {
-        const ids = await redmine.existingTimeEntries(record.snapshot);
+        const ids = await provider.existingTimeEntries(record.snapshot);
         return ids.length === 1 ? ids[0] : null;
       })());
     if (remoteId) {
-      const check = await redmine.inspectTimeEntry(remoteId, record.snapshot);
+      const check = await provider.inspectTimeEntry(remoteId, record.snapshot);
       if (check.result === "matched")
         return store.finishSubmission(id, {
           state: "confirmed",
           remoteId,
           remoteCreatedAt: check.createdAt,
           message:
-            "Resultado conferido no Redmine. Horas confirmadas; status mantido.",
+            `Resultado conferido no ${providerLabel}. Horas confirmadas; status mantido.`,
         });
     }
     return store.finishSubmission(id, {
       state: "uncertain",
       remoteId: record.remoteId,
       message:
-        "A consulta não confirmou um único lançamento correspondente. Confira manualmente no Redmine. O reenvio continua bloqueado.",
+        `A consulta não confirmou um único lançamento correspondente. Confira manualmente no ${providerLabel}. O reenvio continua bloqueado.`,
     });
   }
   async function verify(id: string): Promise<SubmissionRecord> {
@@ -283,10 +296,11 @@ export function createSubmissionService(
     if (!record) throw new SubmissionError("Envio não encontrado.", 404);
     if (record.deletion) return record;
     if (!["confirmed", "existing"].includes(record.state)) return reconcile(id);
-    const account = await redmine.account();
+    const account = await provider.account();
     if (
       account.scope !== record.snapshot.scope ||
-      account.id !== record.snapshot.userId
+      account.id !== record.snapshot.userId ||
+      (record.snapshot.provider ?? "redmine") !== provider.id
     )
       throw new ConflictError(
         "A conta ou o servidor mudou. Confira usando a configuração original.",
@@ -299,7 +313,7 @@ export function createSubmissionService(
         });
       return store.recordVerification(
         id,
-        await redmine.inspectTimeEntry(record.remoteId, record.snapshot),
+        await provider.inspectTimeEntry(record.remoteId, record.snapshot),
       );
     } catch {
       return store.recordVerification(id, {

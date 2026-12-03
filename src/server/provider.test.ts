@@ -1,0 +1,337 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Server } from "node:http";
+import { createApp, handleErrors } from "./app";
+import { createBusinessmapClient } from "./businessmap";
+import { createProviderFromEnv } from "./provider-factory";
+import { createRedmineClient } from "./redmine";
+import { openDraftStore } from "./storage";
+
+const dirs: string[] = [];
+const servers: Server[] = [];
+
+function tempStore() {
+  const dir = mkdtempSync(join(tmpdir(), "worklog-provider-"));
+  dirs.push(dir);
+  const store = openDraftStore(join(dir, "worklog.sqlite"));
+  return { dir, store };
+}
+
+async function listen(app: ReturnType<typeof createApp>) {
+  app.use(handleErrors);
+  const server = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  servers.push(server);
+  const address = server.address() as { port: number };
+  return `http://127.0.0.1:${address.port}`;
+}
+
+afterEach(async () => {
+  while (servers.length) {
+    const s = servers.pop()!;
+    await new Promise<void>((resolve) => s.close(() => resolve()));
+  }
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+});
+
+describe("multi-provider selection, isolation and route boundaries", () => {
+  it("defaults to Redmine, selects Businessmap via WORKLOG_PROVIDER and degrades gracefully on invalid config", async () => {
+    expect(createProviderFromEnv({}).id).toBe("redmine");
+    expect(
+      createProviderFromEnv({
+        WORKLOG_PROVIDER: "businessmap",
+        BUSINESSMAP_URL: "https://example.businessmap.test",
+        BUSINESSMAP_API_KEY: "synthetic-key",
+      }).id,
+    ).toBe("businessmap");
+
+    const onError = vi.fn();
+    const invalid = createProviderFromEnv(
+      { WORKLOG_PROVIDER: "unknown-tracker" },
+      undefined,
+      onError,
+    );
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(invalid.status().configured).toBe(false);
+    await expect(invalid.check()).rejects.toThrow(/WORKLOG_PROVIDER/);
+  });
+
+  it("isolates activity catalogs per provider in SQLite without disturbing legacy Redmine data", () => {
+    const { store } = tempStore();
+    try {
+      const redmineSaved = store.saveActivities(
+        { revision: 0, activities: [{ activityId: 9, name: "Desenvolvimento Redmine" }] },
+        "redmine",
+      );
+      const bmSaved = store.saveActivities(
+        { revision: 0, activities: [{ activityId: 2, name: "Desenvolvimento" }] },
+        "businessmap",
+      );
+      expect(store.readActivities("redmine")).toEqual(redmineSaved);
+      expect(store.readActivities("businessmap")).toEqual(bmSaved);
+      expect(store.readActivities()).toEqual(redmineSaved);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("exposes /api/provider/* and blocks /api/redmine/* with 409 when Businessmap is active", async () => {
+    const { store } = tempStore();
+    const request = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/me"))
+        return Response.json({ data: { user_id: 42 } });
+      if (url.endsWith("/cards/2111"))
+        return Response.json({
+          data: { card_id: 2111, title: "Card sintético", board_id: 37, section: 3 },
+        });
+      if (url.endsWith("/boards/37"))
+        return Response.json({ data: { name: "Quadro sintético" } });
+      return Response.json({ error: "unexpected" }, { status: 404 });
+    });
+    const bm = createBusinessmapClient(
+      { baseUrl: "https://example.businessmap.test/api/v2/", apiKey: "synthetic-key" },
+      request,
+    );
+    const base = await listen(createApp(store, bm));
+    try {
+      const status = await (await fetch(`${base}/api/provider/status`)).json();
+      expect(status).toEqual({
+        configured: true,
+        hasApiKey: true,
+        certificateException: false,
+        provider: "businessmap",
+        providerLabel: "Businessmap",
+        capabilities: { remoteDeletion: false },
+      });
+      const check = await fetch(`${base}/api/provider/check`, { method: "POST" });
+      expect(check.status).toBe(200);
+      expect(await check.json()).toEqual({ authenticated: true });
+      const card = await (await fetch(`${base}/api/provider/issues/2111`)).json();
+      expect(card).toEqual({
+        id: 2111,
+        subject: "Card sintético",
+        status: { id: 3, name: "Em andamento" },
+        project: { id: 37, name: "Quadro sintético" },
+      });
+
+      const legacyStatus = await fetch(`${base}/api/redmine/status`);
+      expect(legacyStatus.status).toBe(409);
+      const legacyCheck = await fetch(`${base}/api/redmine/check`, { method: "POST" });
+      expect(legacyCheck.status).toBe(409);
+      const legacyIssue = await fetch(`${base}/api/redmine/issues/2111`);
+      expect(legacyIssue.status).toBe(409);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("submits end-to-end via Businessmap, preserves legacy Redmine receipts and blocks remote deletion on BM", async () => {
+    const { store } = tempStore();
+    try {
+      // 1. Create a confirmed Redmine receipt on 2026-10-19.
+      store.saveActivities(
+        { revision: 0, activities: [{ activityId: 9, name: "Dev" }] },
+        "redmine",
+      );
+      const legacyDay = store.save({
+        date: "2026-10-19",
+        revision: 0,
+        entries: [
+          {
+            id: "legacy-row",
+            issue: "1001",
+            minutes: 60,
+            activity: "Dev",
+            comment: "Histórico Redmine",
+          },
+        ],
+      });
+      const redmineFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.includes("users/current.json"))
+          return Response.json({ user: { id: 7 } });
+        if (url.includes("issues/1001.json"))
+          return Response.json({
+            issue: {
+              id: 1001,
+              subject: "Tarefa antiga",
+              status: { id: 1, name: "Aberta" },
+              project: { id: 10, name: "Projeto antigo" },
+            },
+          });
+        if (url.includes("projects/10.json"))
+          return Response.json({
+            project: { id: 10, time_entry_activities: [{ id: 9, name: "Dev", active: true }] },
+          });
+        if (url.includes("time_entries.json?") && init?.method !== "POST")
+          return Response.json({ time_entries: [], total_count: 0 });
+        if (url.endsWith("time_entries.json") && init?.method === "POST")
+          return Response.json(
+            {
+              time_entry: {
+                id: 5001,
+                issue: { id: 1001 },
+                project: { id: 10 },
+                user: { id: 7 },
+                activity: { id: 9 },
+                spent_on: "2026-10-19",
+                hours: 1,
+                comments: "Histórico Redmine",
+                created_on: "2026-10-19T12:00:00Z",
+              },
+            },
+            { status: 201 },
+          );
+        return Response.json({}, { status: 404 });
+      });
+      const redmineBase = await listen(
+        createApp(
+          store,
+          createRedmineClient(
+            { baseUrl: "https://redmine.example.test/", apiKey: "redmine-key" },
+            redmineFetch,
+          ),
+        ),
+      );
+      const redminePrep = await (
+        await fetch(`${redmineBase}/api/submissions/prepare`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            date: "2026-10-19",
+            entryId: "legacy-row",
+            revision: legacyDay.revision,
+          }),
+        })
+      ).json();
+      const redmineConfirm = await (
+        await fetch(`${redmineBase}/api/submissions/${redminePrep.id}/confirm`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ confirmed: true }),
+        })
+      ).json();
+      expect(redmineConfirm.state).toBe("confirmed");
+
+      // 2. Switch to Businessmap on the exact same SQLite database.
+      const bmFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.endsWith("/me"))
+          return Response.json({ data: { user_id: 7 } });
+        if (url.endsWith("/cards/2111"))
+          return Response.json({
+            data: { card_id: 2111, title: "Card BM", board_id: 37, section: 3 },
+          });
+        if (url.endsWith("/boards/37"))
+          return Response.json({ data: { name: "Board 37" } });
+        if (url.includes("/loggedTimeCategories"))
+          return Response.json({
+            data: [{ category_id: 2, label: "Desenvolvimento", is_enabled: 1 }],
+          });
+        if (url.includes("/loggedTime?") && init?.method !== "POST")
+          return Response.json({ data: [], pagination: { all_pages: 1, current_page: 1 } });
+        if (url.endsWith("/loggedTime") && init?.method === "POST")
+          return Response.json({
+            data: {
+              logged_time_id: 8001,
+              card_id: 2111,
+              user_id: 7,
+              category_id: 2,
+              date: "2026-11-23",
+              time: 3600,
+              comment: "Trabalho no BM",
+              logged_at: "2026-11-23 15:00:00",
+            },
+          });
+        return Response.json({}, { status: 404 });
+      });
+      const bmBase = await listen(
+        createApp(
+          store,
+          createBusinessmapClient(
+            { baseUrl: "https://bm.example.test/api/v2/", apiKey: "bm-key" },
+            bmFetch,
+          ),
+        ),
+      );
+
+      // Businessmap catalog starts empty and isolated from Redmine.
+      expect(await (await fetch(`${bmBase}/api/activities`)).json()).toEqual({
+        revision: 0,
+        activities: [],
+      });
+      await fetch(`${bmBase}/api/activities`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          revision: 0,
+          activities: [{ activityId: 2, name: "Desenvolvimento" }],
+        }),
+      });
+      expect(store.readActivities("redmine").activities).toEqual([
+        { activityId: 9, name: "Dev" },
+      ]);
+
+      // Legacy Redmine receipt stays protected and cannot be verified or deleted under Businessmap.
+      const legacyVerify = await fetch(
+        `${bmBase}/api/submissions/${redmineConfirm.id}/verify`,
+        { method: "POST" },
+      );
+      expect(legacyVerify.status).toBe(409);
+
+      // Prepare & confirm a Businessmap row.
+      const bmDay = store.save({
+        date: "2026-11-23",
+        revision: 0,
+        entries: [
+          {
+            id: "bm-row",
+            issue: "2111",
+            minutes: 60,
+            activity: "Desenvolvimento",
+            comment: "Trabalho no BM",
+          },
+        ],
+      });
+      const bmPrep = await (
+        await fetch(`${bmBase}/api/submissions/prepare`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            date: "2026-11-23",
+            entryId: "bm-row",
+            revision: bmDay.revision,
+          }),
+        })
+      ).json();
+      expect(bmPrep.state).toBe("prepared");
+      expect(bmPrep.snapshot.provider).toBe("businessmap");
+
+      const bmConfirm = await (
+        await fetch(`${bmBase}/api/submissions/${bmPrep.id}/confirm`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ confirmed: true }),
+        })
+      ).json();
+      expect(bmConfirm.state).toBe("confirmed");
+      expect(bmConfirm.remoteId).toBe(8001);
+
+      // Remote deletion is explicitly blocked on Businessmap without mutating the receipt.
+      const bmDelete = await fetch(`${bmBase}/api/submissions/${bmConfirm.id}/delete`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ confirmed: true, revision: bmDay.revision }),
+      });
+      expect(bmDelete.status).toBe(400);
+      expect((await bmDelete.json()).error).toMatch(/não está habilitada para Businessmap/);
+      expect(store.submission(bmConfirm.id)?.deletion).toBeUndefined();
+    } finally {
+      store.close();
+    }
+  });
+});

@@ -14,21 +14,18 @@ import {
 } from "../shared/worklogs";
 import { ConflictError, type openDraftStore } from "./storage";
 
-import {
-  createRedmineClient,
-  RedmineError,
-  type RedmineClient,
-} from "./redmine";
+import { createRedmineClient } from "./redmine";
+import { ProviderError, type TimeTrackingProvider } from "./provider";
 
 export function createApp(
   store: ReturnType<typeof openDraftStore>,
-  redmine: RedmineClient = createRedmineClient(null),
+  provider: TimeTrackingProvider = createRedmineClient(null),
   runtime?: { instanceId: string; version: string; shutdownToken?: string; shutdown?(): void },
 ) {
   const app = express();
-  const issueLookup = createIssueLookup(redmine);
-  const submissionService = createSubmissionService(store, redmine);
-  const deletionService = createDeletionService(store, redmine);
+  const issueLookup = createIssueLookup(provider);
+  const submissionService = createSubmissionService(store, provider);
+  const deletionService = createDeletionService(store, provider);
   const batchService = createBatchService(store, submissionService);
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -77,13 +74,36 @@ export function createApp(
     res.once("finish", runtime.shutdown);
     res.sendStatus(202);
   });
-  app.use("/api/redmine", (_req, res, next) => {
+  const providerStatus = () => ({
+    ...provider.status(),
+    provider: provider.id,
+    providerLabel: provider.label,
+    capabilities: provider.capabilities,
+  });
+  app.use("/api/provider", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
-  app.get("/api/redmine/status", (_req, res) => res.json(redmine.status()));
+  app.get("/api/provider/status", (_req, res) => res.json(providerStatus()));
+  app.post("/api/provider/check", async (_req, res) => {
+    res.json(await provider.check());
+  });
+  app.get("/api/provider/issues/:id", async (req, res) => {
+    res.json(await issueLookup(req.params.id, req.query.refresh === "1"));
+  });
+  app.use("/api/redmine", (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    if (provider.id !== "redmine") {
+      res.status(409).json({
+        error: `O provedor ativo é ${provider.label}, não Redmine. Use as rotas /api/provider.`,
+      });
+      return;
+    }
+    next();
+  });
+  app.get("/api/redmine/status", (_req, res) => res.json(provider.status()));
   app.post("/api/redmine/check", async (_req, res) => {
-    res.json(await redmine.check());
+    res.json(await provider.check());
   });
   app.get("/api/redmine/issues/:id", async (req, res) => {
     res.json(await issueLookup(req.params.id, req.query.refresh === "1"));
@@ -158,7 +178,7 @@ export function createApp(
   );
   app.post("/api/submissions/:id/delete", async (req, res) => {
     if (req.body?.confirmed !== true || !Number.isSafeInteger(req.body?.revision) || req.body.revision < 1)
-      throw new SubmissionError("Confirme explicitamente a exclusão no Redmine e no Worklog, com a revisão salva do dia.");
+      throw new SubmissionError(`Confirme explicitamente a exclusão no ${provider.label} e no Worklog, com a revisão salva do dia.`);
     res.set("Cache-Control", "no-store").json(await deletionService.remove(req.params.id, req.body.revision));
   });
   app.post("/api/submissions/:id/recover-deletion", async (req, res) =>
@@ -185,7 +205,7 @@ export function createApp(
 
   app.get("/api/activities", (_req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json(store.readActivities());
+    res.json(store.readActivities(provider.id));
   });
   app.put("/api/activities", (req, res) => {
     let catalog;
@@ -198,7 +218,7 @@ export function createApp(
       return;
     }
     try {
-      res.json(store.saveActivities(catalog));
+      res.json(store.saveActivities(catalog, provider.id));
     } catch (error) {
       if (!(error instanceof ConflictError)) throw error;
       res.status(409).json({ error: error.message });
@@ -277,7 +297,7 @@ export const handleErrors: express.ErrorRequestHandler = (
       .json({ error: error.message });
     return;
   }
-  if (error instanceof RedmineError) {
+  if (error instanceof ProviderError) {
     res.status(error.status).json({ error: error.message, code: error.code });
     return;
   }

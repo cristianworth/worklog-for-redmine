@@ -110,7 +110,7 @@ export function createHttpDataAccess(
     },
     async readIssue(code, refresh, signal) {
       const data = await json(
-        `/api/redmine/issues/${encodeURIComponent(code)}${refresh ? "?refresh=1" : ""}`,
+        `/api/provider/issues/${encodeURIComponent(code)}${refresh ? "?refresh=1" : ""}`,
         "Não foi possível consultar a tarefa.", { signal },
       );
       if (
@@ -123,13 +123,13 @@ export function createHttpDataAccess(
     },
     async readConnectionStatus(signal) {
       return json(
-        "/api/redmine/status", "Não foi possível consultar a configuração local.",
+        "/api/provider/status", "Não foi possível consultar a configuração local.",
         { signal },
       );
     },
     async checkConnection() {
       const data = await json(
-        "/api/redmine/check", "Não foi possível testar o acesso.", { method: "POST" },
+        "/api/provider/check", "Não foi possível testar o acesso.", { method: "POST" },
       );
       if (data.authenticated !== true)
         throw new Error("O teste não confirmou a autenticação.");

@@ -14,6 +14,9 @@ export interface ConnectionStatus {
   configured: boolean;
   hasApiKey: boolean;
   certificateException: boolean;
+  provider?: "redmine" | "businessmap";
+  providerLabel?: string;
+  capabilities?: { remoteDeletion: boolean };
 }
 export type SubmissionAction = "confirm" | "verify" | "reconcile" | "recover-deletion";
 
