@@ -348,13 +348,15 @@ export function openDraftStore(filename: string) {
       );
     if (record.deletion) return record;
     const now = new Date().toISOString();
+    const providerLabel =
+      record.snapshot.provider === "businessmap" ? "Businessmap" : "Redmine";
     const messages = {
       matched:
-        "Lançamento conferido no Redmine. Os campos correspondem; nenhum envio foi realizado.",
+        `Lançamento conferido no ${providerLabel}. Os campos correspondem; nenhum envio foi realizado.`,
       missing:
         "O registro não foi encontrado ou está oculto para esta conta. A confirmação original foi preservada; o reenvio continua bloqueado.",
       different:
-        "Os campos atuais no Redmine divergem do recibo original. Confira manualmente; o reenvio continua bloqueado.",
+        `Os campos atuais no ${providerLabel} divergem do recibo original. Confira manualmente; o reenvio continua bloqueado.`,
       unavailable:
         "Não foi possível concluir a conferência. A confirmação original foi preservada; o reenvio continua bloqueado.",
     };

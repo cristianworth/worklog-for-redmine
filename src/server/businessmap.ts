@@ -204,7 +204,11 @@ export function createBusinessmapClient(
   const request =
     injectedRequest ??
     (config?.allowInvalidCertificate
-      ? certificateExceptionRequest(config.baseUrl)
+      ? certificateExceptionRequest(config.baseUrl, {
+          createPath: "loggedTime",
+          allowDelete: false,
+          label: "Businessmap",
+        })
       : fetch);
 
   async function readJson(response: Response): Promise<any> {
@@ -439,6 +443,7 @@ export function createBusinessmapClient(
     validateSnapshot: validateBusinessmapSnapshot,
     async existingTimeEntries(snapshot: SubmissionSnapshot) {
       const ids: number[] = [];
+      let expectedAllPages: number | null = null;
       for (let page = 1; page <= 50; page++) {
         const query = new URLSearchParams({
           card_ids: String(snapshot.issueId),
@@ -460,6 +465,53 @@ export function createBusinessmapClient(
             "invalid_response",
             "Não foi possível conferir todos os lançamentos existentes no Businessmap.",
           );
+        const pagination = payload?.pagination ?? nested?.pagination;
+        const allPages = pagination?.all_pages;
+        const currentPage = pagination?.current_page;
+        const resultsPerPage = pagination?.results_per_page;
+        if (
+          !pagination ||
+          typeof allPages !== "number" ||
+          !Number.isSafeInteger(allPages) ||
+          allPages < 0 ||
+          typeof currentPage !== "number" ||
+          !Number.isSafeInteger(currentPage) ||
+          currentPage !== page ||
+          typeof resultsPerPage !== "number" ||
+          !Number.isSafeInteger(resultsPerPage) ||
+          resultsPerPage <= 0
+        )
+          throw new BusinessmapError(
+            "invalid_response",
+            "A paginação de lançamentos do Businessmap é inválida. Nenhum envio será iniciado.",
+          );
+        if (expectedAllPages === null) {
+          if (allPages === 0) {
+            if (list.length > 0)
+              throw new BusinessmapError(
+                "invalid_response",
+                "A paginação de lançamentos do Businessmap é incoerente. Nenhum envio será iniciado.",
+              );
+            return ids;
+          }
+          if (allPages > 50)
+            throw new BusinessmapError(
+              "invalid_response",
+              "O volume de lançamentos excedeu a conferência automática. Nenhum envio será iniciado.",
+            );
+          expectedAllPages = allPages;
+        } else if (allPages !== expectedAllPages) {
+          throw new BusinessmapError(
+            "invalid_response",
+            "A paginação de lançamentos do Businessmap mudou durante a conferência. Nenhum envio será iniciado.",
+          );
+        }
+        const totalPages = expectedAllPages;
+        if (list.length > resultsPerPage)
+          throw new BusinessmapError(
+            "invalid_response",
+            "A página de lançamentos do Businessmap excedeu o limite declarado. Nenhum envio será iniciado.",
+          );
         for (const entry of list) {
           if (
             matchesBusinessmapTimeEntry(entry, snapshot) &&
@@ -468,23 +520,12 @@ export function createBusinessmapClient(
             ids.push(entry.logged_time_id);
           }
         }
-        const pagination = payload?.pagination ?? nested?.pagination;
-        const allPages = pagination?.all_pages;
-        if (allPages !== undefined) {
-          if (!Number.isSafeInteger(allPages) || allPages < 1)
-            throw new BusinessmapError(
-              "invalid_response",
-              "A paginação de lançamentos do Businessmap é inválida. Nenhum envio será iniciado.",
-            );
-          if (page >= allPages) return ids;
-          if (!list.length)
-            throw new BusinessmapError(
-              "invalid_response",
-              "A consulta de lançamentos foi incompleta. Nenhum envio será iniciado.",
-            );
-        } else {
-          if (list.length < 200) return ids;
-        }
+        if (page >= totalPages) return ids;
+        if (!list.length)
+          throw new BusinessmapError(
+            "invalid_response",
+            "A consulta de lançamentos foi incompleta. Nenhum envio será iniciado.",
+          );
       }
       throw new BusinessmapError(
         "invalid_response",

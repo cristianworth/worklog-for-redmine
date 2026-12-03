@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import https from "node:https";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { certificateExceptionRequest } from "./redmine-transport";
 import {
   BUSINESSMAP_MAX_COMMENT_LENGTH,
   businessmapTimestamp,
@@ -9,6 +12,8 @@ import {
   validateBusinessmapSnapshot,
 } from "./businessmap";
 import type { SubmissionSnapshot } from "../shared/submissions";
+
+afterEach(() => vi.restoreAllMocks());
 
 const config = {
   baseUrl: "https://example.businessmap.test/api/v2/",
@@ -237,6 +242,153 @@ describe("Businessmap contract and validation", () => {
     expect(String(request.mock.calls[0][0])).toContain("from_date=2026-11-23");
     expect(String(request.mock.calls[0][0])).toContain("to_date=2026-11-23");
     expect(String(request.mock.calls[1][0])).toContain("page=2");
+  });
+
+  it("handles empty pagination (all_pages: 0) and rejects repeated, divergent or missing pagination metadata", async () => {
+    const snapshot = sampleSnapshot();
+
+    const emptyRequest = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        pagination: { all_pages: 0, current_page: 1, results_per_page: 200 },
+        data: [],
+      }),
+    );
+    expect(
+      await createBusinessmapClient(config, emptyRequest).existingTimeEntries(snapshot),
+    ).toEqual([]);
+
+    // Repeated current_page: 1 on page 2 must fail instead of returning empty!
+    const repeatedPageRequest = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          pagination: { all_pages: 2, current_page: 1, results_per_page: 200 },
+          data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          pagination: { all_pages: 2, current_page: 1, results_per_page: 200 },
+          data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+        }),
+      );
+    await expect(
+      createBusinessmapClient(config, repeatedPageRequest).existingTimeEntries(snapshot),
+    ).rejects.toThrow(/paginação/i);
+
+    // Changing all_pages mid-scan must fail.
+    const shiftingTotalRequest = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          pagination: { all_pages: 2, current_page: 1, results_per_page: 200 },
+          data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          pagination: { all_pages: 3, current_page: 2, results_per_page: 200 },
+          data: [{ logged_time_id: 501, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+        }),
+      );
+    await expect(
+      createBusinessmapClient(config, shiftingTotalRequest).existingTimeEntries(snapshot),
+    ).rejects.toThrow(/mudou durante a conferência/i);
+
+    // Missing pagination metadata must never pass as a complete check.
+    const missingPaginationRequest = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ data: [] }));
+    await expect(
+      createBusinessmapClient(config, missingPaginationRequest).existingTimeEntries(snapshot),
+    ).rejects.toThrow(/paginação/i);
+
+    // Incoherent all_pages: 0 with non-empty data must fail.
+    const incoherentZeroRequest = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        pagination: { all_pages: 0, current_page: 1, results_per_page: 200 },
+        data: [{ logged_time_id: 500 }],
+      }),
+    );
+    await expect(
+      createBusinessmapClient(config, incoherentZeroRequest).existingTimeEntries(snapshot),
+    ).rejects.toThrow(/incoerente/i);
+  });
+
+  it("allows POST loggedTime under scoped TLS exception while blocking other paths, DELETE and other origins", async () => {
+    const snapshot = sampleSnapshot({ minutes: 60 });
+    const spy = vi
+      .spyOn(https, "request")
+      .mockImplementation((_url: any, _opts: any, callback: any) => {
+        const req = new EventEmitter() as any;
+        req.end = (body?: string) => {
+          const incoming = new EventEmitter() as any;
+          incoming.statusCode = 200;
+          incoming.rawHeaders = ["content-type", "application/json"];
+          incoming.pause = () => {};
+          incoming.resume = () => {
+            incoming.emit(
+              "data",
+              Buffer.from(
+                JSON.stringify({
+                  data: {
+                    logged_time_id: 888,
+                    card_id: snapshot.issueId,
+                    user_id: snapshot.userId,
+                    category_id: snapshot.activityId,
+                    date: snapshot.date,
+                    time: 3600,
+                    comment: snapshot.comment,
+                    logged_at: "2026-11-23 12:00:00",
+                  },
+                }),
+              ),
+            );
+            incoming.emit("end");
+          };
+          incoming.destroy = () => {};
+          callback(incoming);
+          return body;
+        };
+        return req;
+      });
+
+    const client = createBusinessmapClient({
+      ...config,
+      allowInvalidCertificate: true,
+    });
+    const created = await client.createTimeEntry(snapshot);
+    expect(created.state).toBe("confirmed");
+    expect(created.remoteId).toBe(888);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][1]).toMatchObject({
+      method: "POST",
+      agent: false,
+      rejectUnauthorized: false,
+    });
+
+    const scopedTransport = certificateExceptionRequest(config.baseUrl, {
+      createPath: "loggedTime",
+      allowDelete: false,
+      label: "Businessmap",
+    });
+    await expect(
+      scopedTransport("https://example.businessmap.test/api/v2/cards", {
+        method: "POST",
+        body: "{}",
+      }),
+    ).rejects.toThrow(/Businessmap/);
+    await expect(
+      scopedTransport("https://example.businessmap.test/api/v2/loggedTime/888", {
+        method: "DELETE",
+      }),
+    ).rejects.toThrow(/Businessmap/);
+    await expect(
+      scopedTransport("https://other.example.test/api/v2/loggedTime", {
+        method: "POST",
+        body: "{}",
+      }),
+    ).rejects.toThrow(/Businessmap/);
   });
 
   it("sends minutes converted to seconds and confirms on HTTP 200 with matching payload", async () => {

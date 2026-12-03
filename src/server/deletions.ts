@@ -11,6 +11,10 @@ export function createDeletionService(store: ReturnType<typeof openDraftStore>, 
     if (!record) throw new SubmissionError("Recibo não encontrado.", 404);
     return record;
   }
+  function assertProviderMatch(record: SubmissionRecord) {
+    if ((record.snapshot.provider ?? "redmine") !== provider.id)
+      throw new ConflictError("A conta ou instância mudou. Use a configuração original para conferir ou excluir.");
+  }
   function assertSupported() {
     if (!provider.capabilities.remoteDeletion)
       throw new SubmissionError(
@@ -19,17 +23,18 @@ export function createDeletionService(store: ReturnType<typeof openDraftStore>, 
       );
   }
   async function account(record: SubmissionRecord) {
+    assertProviderMatch(record);
     const current = await provider.account();
     if (
       current.scope !== record.snapshot.scope ||
-      current.id !== record.snapshot.userId ||
-      (record.snapshot.provider ?? "redmine") !== provider.id
+      current.id !== record.snapshot.userId
     )
       throw new ConflictError("A conta ou instância mudou. Use a configuração original para conferir ou excluir.");
   }
   async function remove(id: string, revision: number) {
-    assertSupported();
     const previous = get(id);
+    assertProviderMatch(previous);
+    assertSupported();
     if (previous.state === "deleted") return previous;
     if (active.has(id) || !canDeleteSubmission(previous))
       throw new ConflictError("A exclusão exige conferência. Nenhuma exclusão será repetida automaticamente.");
@@ -57,8 +62,9 @@ export function createDeletionService(store: ReturnType<typeof openDraftStore>, 
     } finally { active.delete(id); }
   }
   async function recover(id: string) {
-    assertSupported();
     const record = get(id);
+    assertProviderMatch(record);
+    assertSupported();
     if (record.state === "deleted") return record;
     if (!record.deletion) throw new ConflictError("Nenhuma exclusão foi iniciada para este recibo.");
     if (active.has(id) || (record.deletion.state === "deleting" && Date.now() - Date.parse(record.deletion.updatedAt) < 60000))

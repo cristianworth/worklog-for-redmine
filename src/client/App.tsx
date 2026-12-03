@@ -131,6 +131,10 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       });
     return () => controller.abort();
   }, [data]);
+  const activeProvider =
+    data.mode === "demo"
+      ? "redmine"
+      : connectionStatus?.provider ?? "redmine";
   const providerLabel =
     data.mode === "demo"
       ? "Redmine"
@@ -919,9 +923,14 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
               onSelectDay={() => toggleDay(date)}
               onSendDay={() => openBatch(pendingDay(date))}
               onResult={(entryId) => openReview(date, entryId)}
+              activeProvider={activeProvider}
               onRemoveAppropriated={remoteDeletionEnabled ? (entryId) => {
                 const record = receipts[`${date}:${entryId}`];
-                if (record && !editor.dirtyDates.includes(date))
+                if (
+                  record &&
+                  !editor.dirtyDates.includes(date) &&
+                  (record.snapshot.provider ?? "redmine") === activeProvider
+                )
                   setDeletionReview({ record, revision: editor.days[date].revision });
               } : undefined}
               today={today}

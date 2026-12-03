@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:http";
+import { isAppropriated } from "../shared/submissions";
 import { createApp, handleErrors } from "./app";
 import { createBusinessmapClient } from "./businessmap";
 import { createProviderFromEnv } from "./provider-factory";
@@ -233,7 +234,23 @@ describe("multi-provider selection, isolation and route boundaries", () => {
             data: [{ category_id: 2, label: "Desenvolvimento", is_enabled: 1 }],
           });
         if (url.includes("/loggedTime?") && init?.method !== "POST")
-          return Response.json({ data: [], pagination: { all_pages: 1, current_page: 1 } });
+          return Response.json({
+            data: [],
+            pagination: { all_pages: 0, current_page: 1, results_per_page: 200 },
+          });
+        if (url.endsWith("/loggedTime/8001"))
+          return Response.json({
+            data: {
+              logged_time_id: 8001,
+              card_id: 2111,
+              user_id: 7,
+              category_id: 2,
+              date: "2026-11-23",
+              time: 3600,
+              comment: "Trabalho no BM",
+              logged_at: "2026-11-23 15:00:00",
+            },
+          });
         if (url.endsWith("/loggedTime") && init?.method === "POST")
           return Response.json({
             data: {
@@ -330,6 +347,45 @@ describe("multi-provider selection, isolation and route boundaries", () => {
       expect(bmDelete.status).toBe(400);
       expect((await bmDelete.json()).error).toMatch(/não está habilitada para Businessmap/);
       expect(store.submission(bmConfirm.id)?.deletion).toBeUndefined();
+
+      // Cross-provider deletion attempt (BM receipt while Redmine is active) must return 409
+      // WITHOUT mutating the BM receipt or breaking subsequent BM verification.
+      const crossDelete = await fetch(
+        `${redmineBase}/api/submissions/${bmConfirm.id}/delete`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ confirmed: true, revision: bmDay.revision }),
+        },
+      );
+      expect(crossDelete.status).toBe(409);
+      const untouched = store.submission(bmConfirm.id);
+      expect(untouched?.deletion).toBeUndefined();
+      expect(isAppropriated(untouched ?? undefined)).toBe(true);
+
+      // Switching back to Businessmap: verify succeeds and records Businessmap (not Redmine) in the audit message.
+      const bmVerified = await (
+        await fetch(`${bmBase}/api/submissions/${bmConfirm.id}/verify`, {
+          method: "POST",
+        })
+      ).json();
+      expect(bmVerified.verification).toBe("matched");
+      expect(bmVerified.message).toContain("Businessmap");
+      expect(bmVerified.message).not.toContain("Redmine");
+      expect(isAppropriated(bmVerified)).toBe(true);
+
+      // Divergent verification on Businessmap also cites Businessmap, and Redmine cites Redmine.
+      const bmDifferent = store.recordVerification(bmConfirm.id, {
+        result: "different",
+        createdAt: null,
+      });
+      expect(bmDifferent.message).toContain("Businessmap");
+      expect(bmDifferent.message).not.toContain("Redmine");
+      const redmineDifferent = store.recordVerification(redmineConfirm.id, {
+        result: "different",
+        createdAt: null,
+      });
+      expect(redmineDifferent.message).toContain("Redmine");
     } finally {
       store.close();
     }
