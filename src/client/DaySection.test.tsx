@@ -19,7 +19,7 @@ async function fixture() {
     dirty: false, disabled: false, today: "2026-10-26", submissions: receipts,
     selectedEntryIds: [], copied: null, hasTemplate: false,
     onChange() {}, onCopy() {}, onSelect() {}, onSelectDay() {}, onSendDay() {},
-    onResult() {}, onCollapsedChange() {}, onUseTemplate() {},
+    onResult() {}, onCollapsedChange() {}, onUseTemplate() {}, onHide() {},
   };
   const render = (changes: Partial<typeof props> = {}) => renderToStaticMarkup(
     <WorklogDataProvider value={data}><DaySection {...props} {...changes} /></WorklogDataProvider>,
@@ -28,6 +28,43 @@ async function fixture() {
 }
 
 describe("default day disclosure", () => {
+  it("shows a hidden day as inactive while allowing it to be restored", async () => {
+    const { props, render } = await fixture();
+    const html = render({ hiddenDay: true, submissions: {} });
+    expect(html).toContain("is-hidden-day");
+    expect(html).toContain("Dia ocultado");
+    expect(html).toMatch(/<button[^>]*aria-label="Restaurar dia 21\/10\/2026"[^>]*>/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*aria-label="Restaurar dia/);
+    expect(html).toMatch(/<input[^>]*aria-label="Selecionar linha 1[^>]*disabled=""/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Enviar dia/);
+
+    // Preserves confirmed Businessmap receipts and keeps removal disabled while hidden or when remote deletion is off.
+    const bmSubmissions = Object.fromEntries(
+      Object.entries(props.submissions).map(([key, receipt]) => [
+        key,
+        { ...receipt, snapshot: { ...receipt.snapshot, provider: "businessmap" as const } },
+      ]),
+    );
+    const hiddenBm = render({
+      hiddenDay: true,
+      submissions: bmSubmissions,
+      activeProvider: "businessmap",
+      onRemoveAppropriated: undefined,
+    });
+    expect(hiddenBm).toContain("is-hidden-day");
+    expect(hiddenBm).toMatch(/aria-label="Remover linha 1[^>]*disabled=""/);
+    expect(hiddenBm).not.toMatch(/<button[^>]*disabled=""[^>]*aria-label="Restaurar dia/);
+
+    // Even when restored under Redmine, cross-provider Businessmap receipt cannot be deleted.
+    const restoredCrossProvider = render({
+      hiddenDay: false,
+      submissions: bmSubmissions,
+      activeProvider: "redmine",
+      onRemoveAppropriated() {},
+    });
+    expect(restoredCrossProvider).toMatch(/aria-label="Remover linha 1[^>]*disabled=""/);
+    expect(restoredCrossProvider).toContain("Este lançamento pertence a outro provedor");
+  });
   it("allows explicit removal of confirmed receipts while keeping fields locked and blocking unsafe receipts", async () => {
     const { props, render } = await fixture();
     const html = render({ onRemoveAppropriated() {} });

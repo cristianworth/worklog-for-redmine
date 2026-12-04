@@ -1,6 +1,6 @@
 # Roadmap — Worklog for Redmine
 
-Atualizado em 03/12/2026. Versão atual: **v0.14.0**, com suporte multi-provedor para **Redmine** e **Businessmap (API REST v2)** e execução cronológica de lotes ([issue #13](https://github.com/cristianworth/worklog-for-redmine/issues/13), [ADR 001](docs/adr-001-multi-provider.md)). P8 concluída; avaliação independente por visitante ([#5](https://github.com/cristianworth/worklog-for-redmine/issues/5)), ocultação de dias não trabalhados ([#8](https://github.com/cristianworth/worklog-for-redmine/issues/8)) e alternância visual da ordem de datas ([#15](https://github.com/cristianworth/worklog-for-redmine/issues/15)) seguem no backlog. Histórico no [changelog](CHANGELOG.md), invariantes nas [decisões](docs/project-decisions.md) e detalhes técnicos no [plano](docs/development-plan.md).
+Atualizado em 04/12/2026. Versão atual: **v0.15.0**, adicionando ocultação e restauração reversível de dias não trabalhados ([issue #8](https://github.com/cristianworth/worklog-for-redmine/issues/8)) sobre a base multi-provedor **Redmine** e **Businessmap (API REST v2)** ([issue #13](https://github.com/cristianworth/worklog-for-redmine/issues/13), [ADR 001](docs/adr-001-multi-provider.md)). P8 concluída; avaliação independente por visitante ([#5](https://github.com/cristianworth/worklog-for-redmine/issues/5)) e alternância visual da ordem de datas ([#15](https://github.com/cristianworth/worklog-for-redmine/issues/15)) seguem no backlog. Histórico no [changelog](CHANGELOG.md), invariantes nas [decisões](docs/project-decisions.md) e detalhes técnicos no [plano](docs/development-plan.md).
 
 ## Objetivo e prioridades
 
@@ -34,6 +34,7 @@ Ordem de importância: **isolamento → dados recuperáveis → fluxo completo �
 | v0.11.0–v0.12.1 | Dias úteis em ordem decrescente, saldo diário de 8 horas e normalização de lotes |
 | v0.13.0 | Exclusão explícita de linhas apropriadas no Redmine e no Worklog com recibo auditável (#7) |
 | v0.14.0 | Suporte multi-provedor (Redmine e Businessmap API v2), catálogos isolados por provedor e envio cronológico de lotes (#13) |
+| v0.15.0 | Ocultar e restaurar dias não trabalhados com preservação de rascunhos, edições e recibos (#8) |
 
 O cadastro privado tem 15 atividades únicas, sem cópias por projeto. Os dois testes reais anteriores mantiveram o mesmo código em dois projetos, com readback e confirmação visual de Cristian. Não validaram todas as atividades/projetos; suas autorizações estão consumidas.
 

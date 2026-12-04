@@ -12,6 +12,13 @@ Histórico das versões. Criado em 23/10/2026 com a base anterior ao modelo regi
 - Antes de cada commit/merge, ler este arquivo e avaliar uma versão proporcional à entrega. Em 25/10/2026, Cristian delegou ao agente a decisão de versão neste projeto e pediu push automático dos commits coesos, sem nova confirmação rotineira. Commits e pushes seguem o escopo autorizado na branch de trabalho e o [processo de contribuição](CONTRIBUTING.md#issues-and-pull-requests); integração exige aprovação do diff e autorização próprias. Não incrementar a versão por commit da mesma entrega. Publicação e dados reais continuam sujeitos ao escopo autorizado.
 - Nunca incluir credenciais, planilhas privadas, bancos, backups ou dados reais nos registros, tags e arquivos distribuídos.
 
+## [0.15.0] — 2026-12-04
+
+- **Ocultar e restaurar dias não trabalhados:** permite ocultar datas específicas (como feriados) com **Ocultar dia** e recuperá-las com o checkbox **Exibir dias ocultados** e o botão **Restaurar dia**, sem afetar outros dias da mesma semana nem apagar rascunhos, edições não salvas ou recibos. Resolve a issue #8.
+- Dias ocultos saem da seleção para envio (**Selecionar todos** e **Enviar selecionados**) e ficam inativos enquanto ocultos; lotes já confirmados continuam sua execução normalmente. A preferência persiste no navegador separadamente entre modo local (`worklog.hiddenDates`) e demo (`worklog.demo.hiddenDates`), compatível com os provedores Redmine e Businessmap e com a trava de exclusão remota/cruzada.
+- Quando todos os dias úteis do período estão ocultos, a interface exibe aviso próprio com caminho de restauração, distinto do aviso de período somente de fim de semana.
+- **Verificação:** `tsc --noEmit`, 486 testes em 38 arquivos, builds local/demo/Pages, auditorias dos dois caminhos da demo e `launcher:build` / `launcher:check` aprovados; conferência no navegador com dados fictícios (demo isolada e servidor local descartável em memória com provedor Businessmap simulado, sem banco de uso) cobrindo ocultação, restauração, persistência após recarga, isolamento demo/local, seleção, salvamento de edição oculta, recibos, período totalmente oculto, navegação por teclado, viewport estreito de 375 px sem overflow horizontal e console sem erros.
+
 ## [0.14.0] — 2026-12-03
 
 - **Suporte multi-provedor (Redmine e Businessmap):** a aplicação local agora permite escolher o provedor via `WORKLOG_PROVIDER` (`redmine` por padrão, ou `businessmap`) na mesma base de código, mantendo interface, SQLite, lançador Windows e demo estática unificados. Decisão registrada em [ADR 001](docs/adr-001-multi-provider.md). Resolve a issue #13.
