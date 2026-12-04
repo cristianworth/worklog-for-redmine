@@ -8,7 +8,7 @@ A revisão mostra exatamente a seleção, agrupada por data do dia mais recente 
 
 O limite é de 100 linhas por lote. A revisão expira após 15 minutos. Impedimentos de preparação bloqueiam a confirmação de todo o lote; corrija e abra outra revisão. As revisões locais de todos os dias e do catálogo são conferidas antes da primeira criação. Antes do primeiro POST, o backend confere conta, tarefa/projeto e atividade de **todas as linhas pendentes selecionadas**, usando consultas atuais independentes do cache de preenchimento. Códigos/projetos repetidos compartilham leituras somente nessa validação. Se uma tarefa estiver inválida/inacessível ou houver outro impedimento, **nenhuma hora de nenhum dia do lote é enviada**: o resultado identifica data, linha, código e motivo, e exige corrigir/preparar uma nova revisão. As revisões locais são conferidas novamente após as consultas. A conferência individual de contexto e equivalentes remotos continua antes de cada criação.
 
-Novos lotes são preparados em ordem decrescente de data e executados nessa mesma ordem; a ordem relativa das linhas selecionadas dentro de cada dia é preservada. Lotes históricos mantêm a ordem registrada, sem reescrita dos recibos.
+Novos lotes são exibidos na revisão e nos resultados em ordem decrescente de data (acompanhando o editor), mas executados/enviados em ordem cronológica crescente (do dia mais antigo para o mais recente) para manter a sequência cronológica dentro de cada tarefa/card; a ordem relativa das linhas selecionadas dentro de cada dia é preservada. Lotes históricos mantêm a ordem registrada, sem reescrita dos recibos.
 
 ## Execução e recuperação
 

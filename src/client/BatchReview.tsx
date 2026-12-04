@@ -11,17 +11,20 @@ import { shortDate } from "./period";
 import { demoSubmissionLabel, submissionLabel } from "./submission-labels";
 import { useWorklogData } from "./WorklogDataProvider";
 import { BatchProgress } from "./BatchProgress";
+import { formatReceiptDate } from "./ReceiptBadge";
 
 export function BatchReview({
   entries,
   batchId,
   onClose,
   onBatch,
+  providerLabel = "Redmine",
 }: {
   entries?: BatchSelection[];
   batchId?: string;
   onClose(): void;
   onBatch(batch: SubmissionBatch): void;
+  providerLabel?: string;
 }) {
   const data = useWorklogData();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -210,7 +213,8 @@ export function BatchReview({
                       : record
                         ? hasVerificationProblem(record)
                           ? "Apropriação a conferir"
-                          : (data.mode === "demo" ? demoSubmissionLabel : submissionLabel)[record.state]
+                          : record.deletion && record.state !== "deleted" ? "Exclusão a conferir"
+                            : (data.mode === "demo" ? demoSubmissionLabel : submissionLabel)[record.state]
                         : "Impedimento";
                   return (
                     <article
@@ -241,8 +245,8 @@ export function BatchReview({
                             record?.state === "prepared" &&
                             batch.state === "prepared" && (
                               <small className="result-uncertain">
-                                A API não fornece o catálogo do projeto; confira
-                                o código. O Redmine validará a atividade na
+                                A API não fornece o catálogo remoto; confira
+                                o código. O {providerLabel} validará a atividade na
                                 criação.
                               </small>
                             )}
@@ -251,10 +255,12 @@ export function BatchReview({
                               record.state,
                             ) && (
                               <p className="settings-note">
-                                {record.message} Use Ver resultado na linha para
-                                conferir sem reenviar.
+                                {record.message}{record.state !== "deleted" && " Use Ver resultado na linha para conferir sem reenviar."}
                               </p>
                             )}
+                          {record?.deletion && <details><summary>Histórico da exclusão{record.simulated ? " simulada" : ""}</summary>
+                            <ul>{record.deletion.events.map((event, index) => <li key={index}>{formatReceiptDate(event.at)} · {event.message}</li>)}</ul>
+                          </details>}
                         </>
                       )}
                       {item.error && (

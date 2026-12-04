@@ -1,7 +1,9 @@
 import {
   isSubmissionLocked,
+  canDeleteSubmission,
   isAppropriated,
   appropriationSummary,
+  type ProviderId,
   type SubmissionRecord,
 } from "../shared/submissions";
 import { ActivitySelect } from "./ActivitySelect";
@@ -37,6 +39,8 @@ interface Props {
   onSendDay(): void;
   onSelect(entryId: string): void;
   onResult(entryId: string): void;
+  onRemoveAppropriated?(entryId: string): void;
+  activeProvider?: ProviderId;
   copied: string | null;
   onChange(entries: EditorEntry[]): void;
   onCopy(id: string, issue: string): void;
@@ -61,6 +65,8 @@ export function DaySection({
   onSendDay,
   onSelect,
   onResult,
+  onRemoveAppropriated,
+  activeProvider,
   copied,
   onChange,
   onCopy,
@@ -361,21 +367,48 @@ export function DaySection({
                         {fieldError("comment") && <small id={commentErrorId} className="field-error" aria-live="polite">{fieldError("comment")}</small>}
                       </td>
                       <td rowSpan={2}>
-                        <button
-                          className="icon-button remove-button"
-                          aria-label={`Remover linha ${index + 1} em ${description}`}
-                          title="Remover linha"
-                          disabled={rowDisabled}
-                          onClick={() =>
-                            onChange(
-                              day.entries.filter(
-                                (item) => item.id !== entry.id,
-                              ),
-                            )
-                          }
-                        >
-                          <Trash2 size={16} aria-hidden="true" />
-                        </button>
+                        {(() => {
+                          const providerMismatch =
+                            rowLocked &&
+                            !!receipt &&
+                            activeProvider !== undefined &&
+                            (receipt.snapshot.provider ?? "redmine") !== activeProvider;
+                          return (
+                            <button
+                              className="icon-button remove-button"
+                              aria-label={`Remover linha ${index + 1} em ${description}`}
+                              title={
+                                rowLocked && dirty
+                                  ? "Salve as alterações deste dia antes de remover a linha apropriada"
+                                  : providerMismatch
+                                    ? "Este lançamento pertence a outro provedor. Troque a configuração para conferir ou excluir."
+                                    : rowLocked && !onRemoveAppropriated && receipt && canDeleteSubmission(receipt)
+                                      ? "A exclusão remota não está habilitada para este provedor"
+                                      : "Remover linha"
+                              }
+                              disabled={
+                                disabled ||
+                                (rowLocked &&
+                                  (dirty ||
+                                    providerMismatch ||
+                                    !onRemoveAppropriated ||
+                                    !receipt ||
+                                    !canDeleteSubmission(receipt)))
+                              }
+                              onClick={() =>
+                                rowLocked
+                                  ? onRemoveAppropriated?.(entry.id)
+                                  : onChange(
+                                      day.entries.filter(
+                                        (item) => item.id !== entry.id,
+                                      ),
+                                    )
+                              }
+                            >
+                              <Trash2 size={16} aria-hidden="true" />
+                            </button>
+                          );
+                        })()}
                       </td>
                     </tr>
                     <tr className="entry-details">

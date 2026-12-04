@@ -13,12 +13,14 @@ export function SubmissionReview({
   revision,
   onClose,
   onRecord,
+  providerLabel = "Redmine",
 }: {
   date: string;
   entryId: string;
   revision: number;
   onClose(): void;
   onRecord(record: SubmissionRecord): void;
+  providerLabel?: string;
 }) {
   const access = useWorklogData();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -183,7 +185,7 @@ export function SubmissionReview({
                     {record.simulated ? "Simulado neste navegador" : record.origin === "imported"
                       ? "Histórico confirmado incorporado"
                       : record.state === "existing"
-                        ? "Lançamento encontrado no Redmine"
+                        ? `Lançamento encontrado no ${providerLabel}`
                         : "Enviado por esta aplicação"}
                   </dd>
                 </div>
@@ -192,8 +194,8 @@ export function SubmissionReview({
           )}
           {!s.activityVerified && record?.state === "prepared" && (
             <p className="certificate-warning">
-              Esta API não disponibiliza o catálogo do projeto. Confira o código
-              configurado para a atividade; o Redmine validará sua aceitação na
+              Esta API não disponibiliza o catálogo remoto. Confira o código
+              configurado para a atividade; o {providerLabel} validará sua aceitação na
               criação.
             </p>
           )}
@@ -213,7 +215,7 @@ export function SubmissionReview({
             <p className="settings-note">
               {access.mode === "demo"
                 ? "Se a página foi interrompida, confira o resultado fictício. A conferência não cria outro lançamento."
-                : "Se a aplicação foi interrompida, aguarde um minuto e use Conferir resultado. Essa ação consulta o Redmine e não cria outro lançamento."}
+                : `Se a aplicação foi interrompida, aguarde um minuto e use Conferir resultado. Essa ação consulta o ${providerLabel} e não cria outro lançamento.`}
             </p>
           )}
         </>
@@ -264,16 +266,16 @@ export function SubmissionReview({
             ) : (
               <Upload size={16} />
             )}
-            {access.mode === "demo" ? "Confirmar simulação" : "Confirmar envio ao Redmine"}
+            {access.mode === "demo" ? "Confirmar simulação" : `Confirmar envio ao ${providerLabel}`}
           </button>
         )}
-        {(record?.state === "confirmed" || record?.state === "existing") && (
+        {!record?.deletion && (record?.state === "confirmed" || record?.state === "existing") && (
           <button
             className="button secondary"
             disabled={busy}
             onClick={() => act("verify")}
           >
-            <RefreshCw size={16} /> {access.mode === "demo" ? "Conferir resultado simulado" : "Conferir no Redmine"}
+            <RefreshCw size={16} /> {access.mode === "demo" ? "Conferir resultado simulado" : `Conferir no ${providerLabel}`}
           </button>
         )}
         {isAppropriated(record ?? undefined) && (

@@ -62,19 +62,20 @@ describe("simulated submissions and durable browser receipts", () => {
     expect(t.state().creations).toHaveLength(4);
   });
 
-  it("reviews and simulates mixed selections newest first without reversing rows within a day", async () => {
+  it("reviews newest first and simulates mixed selections chronologically oldest first without reversing rows within a day", async () => {
     const t = setup(), selections = t.selections();
     const input = [selections[1], selections[3], selections[0], selections[2]];
     const original = structuredClone(input);
     const review = await t.data.prepareBatch(input);
     const ordered = [selections[3], selections[2], selections[1], selections[0]];
+    const executed = [selections[1], selections[0], selections[2], selections[3]];
     expect(review.items.map((item) => item.selection)).toEqual(ordered);
     expect(input).toEqual(original);
     expect(t.state().creations).toHaveLength(0);
     await t.data.confirmBatch(review.id);
     expect((await finished(t.data, review.id)).state).toBe("finished");
     expect(t.state().creations.map((creation) => ({ date: creation.snapshot.date, entryId: creation.snapshot.entryId })))
-      .toEqual(ordered.map(({ date, entryId }) => ({ date, entryId })));
+      .toEqual(executed.map(({ date, entryId }) => ({ date, entryId })));
     expect((await t.open().readBatch(review.id)).items.map((item) => item.selection)).toEqual(ordered);
   });
 
@@ -127,11 +128,11 @@ describe("simulated submissions and durable browser receipts", () => {
     await t.data.confirmBatch(batch.id);
     const result = await finished(t.data, batch.id);
     expect(result.state).toBe("interrupted");
-    expect(result.items.map((item) => item.record?.state)).toEqual(["confirmed", "rejected", "prepared", "prepared"]);
+    expect(result.items.map((item) => item.record?.state)).toEqual(["prepared", "rejected", "confirmed", "confirmed"]);
     expect(result.items.map((item) => item.selection.date)).toEqual(["2026-10-23", "2026-10-22", "2026-10-21", "2026-10-21"]);
-    expect(t.state().creations[0].snapshot.date).toBe("2026-10-23");
-    expect(t.state().creations).toHaveLength(1);
-    expect((await t.open().readBatch(batch.id)).items[0].record?.state).toBe("confirmed");
+    expect(t.state().creations.map((c) => c.snapshot.date)).toEqual(["2026-10-21", "2026-10-21"]);
+    expect(t.state().creations).toHaveLength(2);
+    expect((await t.open().readBatch(batch.id)).items[2].record?.state).toBe("confirmed");
   });
 
   it("reconciles a lost simulated response without retrying creation", async () => {

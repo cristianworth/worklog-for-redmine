@@ -1,35 +1,58 @@
 import https from "node:https";
 
-// This transport is opt-in; writes are restricted to creating time entries on the configured base URL.
-export function certificateExceptionRequest(baseUrl: string): typeof fetch {
+// This transport is opt-in; writes stay within the configured time-entry endpoints.
+export function certificateExceptionRequest(
+  baseUrl: string,
+  options?: {
+    createPath?: string;
+    allowDelete?: boolean;
+    label?: string;
+  },
+): typeof fetch {
   const origin = new URL(baseUrl).origin;
-  const createPath = new URL("time_entries.json", baseUrl).pathname;
-  return async (input, options) => {
+  const createPath = new URL(
+    options?.createPath ?? "time_entries.json",
+    baseUrl,
+  ).pathname;
+  const allowDelete = options?.allowDelete ?? true;
+  const label = options?.label ?? "Redmine";
+  const entryPrefix = new URL("time_entries/", baseUrl).pathname;
+  return async (input, requestOptions) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
+    const isAllowedGet = requestOptions?.method === "GET" && !requestOptions.body;
+    const isAllowedPost =
+      requestOptions?.method === "POST" &&
+      url.pathname === createPath &&
+      !url.search &&
+      typeof requestOptions.body === "string";
+    const isAllowedDelete =
+      allowDelete &&
+      requestOptions?.method === "DELETE" &&
+      !requestOptions.body &&
+      !url.search &&
+      url.pathname.startsWith(entryPrefix) &&
+      /^[1-9]\d*\.json$/.test(url.pathname.slice(entryPrefix.length)) &&
+      Number.isSafeInteger(Number(url.pathname.slice(entryPrefix.length, -5)));
     if (
       url.protocol !== "https:" ||
       url.origin !== origin ||
       url.username ||
       url.password ||
-      !(
-        (options?.method === "GET" && !options.body) ||
-        (options?.method === "POST" &&
-          url.pathname === createPath &&
-          !url.search &&
-          typeof options.body === "string")
-      )
+      !(isAllowedGet || isAllowedPost || isAllowedDelete)
     ) {
       throw new Error(
-        "A exceção de certificado permite somente consultas e criação de horas no Redmine configurado.",
+        allowDelete
+          ? `A exceção de certificado permite somente consultas, criação e exclusão de horas no ${label} configurado.`
+          : `A exceção de certificado permite somente consultas e criação de horas no ${label} configurado.`,
       );
     }
     return new Promise<Response>((resolve, reject) => {
       const request = https.request(
         url,
         {
-          method: options.method,
-          headers: Object.fromEntries(new Headers(options.headers)),
-          signal: options.signal ?? undefined,
+          method: requestOptions.method,
+          headers: Object.fromEntries(new Headers(requestOptions.headers)),
+          signal: requestOptions.signal ?? undefined,
           // No global agent or process-wide TLS settings are changed; redirects are never followed.
           agent: false,
           rejectUnauthorized: false,
@@ -86,7 +109,7 @@ export function certificateExceptionRequest(baseUrl: string): typeof fetch {
         },
       );
       request.on("error", reject);
-      request.end(options.body ?? undefined);
+      request.end(requestOptions.body ?? undefined);
     });
   };
 }

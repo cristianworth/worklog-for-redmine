@@ -7,10 +7,11 @@ Implementação conferida em 25/10/2026. O contrato `WorklogDataAccess`, em `src
 | Ler/salvar catálogo | GET/PUT `/api/activities` | Catálogo único fictício, salvo no navegador |
 | Ler/salvar dias | GET/PUT `/api/days`, envelope `{ days }` | Três dias fictícios, salvamento explícito e revisões |
 | Ler/salvar modelo | GET/PUT `/api/day-template` | Modelo fictício independente, salvo no navegador |
-| Consultar/atualizar tarefa | GET `/api/redmine/issues/:id`, refresh opcional | Tarefas fictícias 9001, 9004 e 9007; outras retornam 404 |
-| Estado/teste da conexão | GET `/api/redmine/status`, POST `/api/redmine/check` | Estado sem configuração/chave; conferência sem conexão |
+| Consultar/atualizar tarefa | GET `/api/provider/issues/:id`, refresh opcional (alias `/api/redmine/*` restrito ao Redmine) | Tarefas fictícias 9001, 9004 e 9007; outras retornam 404 |
+| Estado/teste da conexão | GET `/api/provider/status`, POST `/api/provider/check` | Estado sem configuração/chave; conferência sem conexão |
 | Listar recibos/lotes por período | GET `/api/submissions` e `/api/submission-batches` | Recibos/lotes fictícios do visitante |
 | Preparar/confirmar/conferir/reconciliar recibo | POSTs individuais originais | Revisão explícita, criação fictícia e conferência sem recriar |
+| Excluir/conferir exclusão de recibo | POST `/api/submissions/:id/delete` com confirmação/revisão; POST `recover-deletion` | Remoção atômica da criação fictícia/linha, com recibo de auditoria |
 | Preparar/confirmar/consultar lote | POSTs/GET originais, confirmação 202 | Preflight integral e execução sequencial no navegador |
 
 ## Contratos preservados

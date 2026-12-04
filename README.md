@@ -1,6 +1,6 @@
 # Worklog for Redmine
 
-Prepare several days of time-entry drafts, check daily totals and review what will be sent to Redmine. Built for a personal workflow where hours are reconstructed together and submitted later.
+Prepare several days of time-entry drafts, check daily totals and review what will be sent to **Redmine** or **Businessmap (API REST v2)**. Built for a personal workflow where hours are reconstructed together and submitted later.
 
 ## Try the live demo
 
@@ -33,6 +33,7 @@ Prepare several days of time-entry drafts, check daily totals and review what wi
 - A reusable day template, copied explicitly into untouched dates.
 - Saved-row selection, review, confirmation and sequential batches with visible progress, partial results and explicit completion feedback.
 - Protected receipts, conservative duplicate checks and read-only recovery after uncertain results.
+- Explicit removal of confirmed time entries through **Remover linha**: verifies the receipt and account, deletes the remote time entry, then removes the local row while keeping an audit receipt. The demo simulates this flow. [Deletion and recovery](docs/time-entry-deletion.md).
 
 Saving and submitting are separate actions. Issue statuses stay unchanged. This project is independent of Redmine.
 
@@ -42,7 +43,7 @@ Saving and submitting are separate actions. Issue statuses stay unchanged. This 
 | ----------- | ------------------------------------------ | ------------------------------------------ |
 | Runs on     | GitHub Pages, static files                 | Node.js on your computer                   |
 | Data        | Fictional examples; this browser's storage | Your drafts and receipts in SQLite         |
-| Submission  | Simulated; no operational network access   | Redmine API after review and confirmation  |
+| Submission  | Simulated; no operational network access   | Redmine or Businessmap API after review and confirmation |
 | Credentials | None                                       | Optional private `.env`, read only by Node |
 | Recovery    | Reload saved data or restore examples      | Preserve receipts and back up SQLite       |
 

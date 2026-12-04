@@ -24,12 +24,14 @@ export function ActivityCatalogEditor({
   onSaved,
   onDirtyChange,
   onReload,
+  providerLabel = "Redmine",
 }: {
   catalog: ActivityCatalog | null;
   loadError: string;
   onSaved(catalog: ActivityCatalog): void;
   onDirtyChange(dirty: boolean): void;
   onReload(): void;
+  providerLabel?: string;
 }) {
   const data = useWorklogData();
   const [rows, setRows] = useState<Row[]>([]);
@@ -97,7 +99,7 @@ export function ActivityCatalogEditor({
       setMessage(
         data.mode === "demo"
           ? `Catálogo salvo ${data.demo?.persistent ? "neste navegador" : "nesta sessão de demonstração"}. Nenhum dado foi enviado ao Redmine.`
-          : "Catálogo salvo neste computador. Nenhum dado foi enviado ao Redmine.",
+          : `Catálogo salvo neste computador. Nenhum dado foi enviado ao ${providerLabel}.`,
       );
     } catch (error) {
       setError(
@@ -126,12 +128,12 @@ export function ActivityCatalogEditor({
         </span>
       </div>
       <p>
-        Cadastre cada atividade uma única vez, com o nome e o código usados no
-        Redmine. A lista é compartilhada pelos dias e pelo modelo.
+        Cadastre cada atividade uma única vez, com o nome e o código usados no{" "}
+        {providerLabel}. A lista é compartilhada pelos dias e pelo modelo.
       </p>
       <p className="settings-note">
         Você pode escolher a atividade antes de informar a tarefa. Os códigos
-        devem ser conferidos no Redmine; nenhuma atividade vem cadastrada por
+        devem ser conferidos no {providerLabel}; nenhuma atividade vem cadastrada por
         padrão.
       </p>
       {(loadError || error) && (
@@ -169,7 +171,7 @@ export function ActivityCatalogEditor({
                   <td>
                     <input
                       aria-label={`Nome da atividade ${index + 1}`}
-                      placeholder="Nome no Redmine"
+                      placeholder={`Nome no ${providerLabel}`}
                       value={row.name}
                       disabled={blocked}
                       onChange={(event) =>

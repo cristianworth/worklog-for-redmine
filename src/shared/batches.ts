@@ -23,6 +23,13 @@ export interface SubmissionBatch {
 export function orderBatchSelection(entries: BatchSelection[]): BatchSelection[] {
   return entries.toSorted((a, b) => b.date.localeCompare(a.date));
 }
+export function orderBatchExecution<T extends { selection: BatchSelection }>(
+  items: T[],
+): T[] {
+  return items.toSorted((a, b) =>
+    a.selection.date.localeCompare(b.selection.date),
+  );
+}
 export function validateBatchSelection(value: unknown): BatchSelection[] {
   if (!Array.isArray(value) || !value.length || value.length > 100)
     throw new Error("Selecione de 1 a 100 linhas salvas por lote.");

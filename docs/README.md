@@ -8,13 +8,14 @@ Comece pelo [README do projeto](../README.md) para experimentar a demo ou instal
 | --- | --- |
 | Configurar e usar minha instalação | [Uso local](local-usage.md) |
 | Abrir no Windows com dois cliques | [Lançador Worklog.exe](windows-launcher.md) |
-| Entender os módulos e as decisões técnicas | [Arquitetura](architecture.md) |
+| Entender os módulos e as decisões técnicas | [Arquitetura](architecture.md) e [ADR 001 — Multi-provedor](adr-001-multi-provider.md) |
 | Alterar cores, marca e apresentação | [Interface e identidade visual](interface.md) |
 | Publicar, conferir ou recuperar a demo | [GitHub Pages](deployment.md) |
 | Entender isolamento, armazenamento e simulação | [Contrato de acesso e demo](data-access.md) |
 | Revisar regras de criação/recuperação | [Envio individual](individual-submission.md) e [lotes](batch-submission.md) |
 | Configurar cópias de dias recorrentes | [Modelo do dia](day-template.md) |
 | Entender recibos e conferência | [Situação dos apontamentos](appropriation-status-plan.md) |
+| Excluir uma linha apropriada e conferir falhas | [Exclusão de lançamentos](time-entry-deletion.md) |
 | Contribuir ou relatar um problema | [Contributing](../CONTRIBUTING.md) e [segurança](../SECURITY.md) |
 
 ## Status e referências históricas

@@ -6,16 +6,9 @@ import {
   type SubmissionSnapshot,
 } from "../shared/submissions";
 import { certificateExceptionRequest } from "./redmine-transport";
+import { ProviderError, type TimeTrackingProvider } from "./provider";
 
-export class RedmineError extends Error {
-  constructor(
-    public readonly code: string,
-    message: string,
-    public readonly status = 502,
-  ) {
-    super(message);
-  }
-}
+export class RedmineError extends ProviderError {}
 
 export interface RedmineConfig {
   baseUrl: string;
@@ -255,39 +248,7 @@ export function createRedmineClient(
     return readJson(response);
   }
 
-  return {
-    status() {
-      return {
-        configured: !!config,
-        hasApiKey: !!config?.apiKey,
-        certificateException: !!config?.allowInvalidCertificate,
-      };
-    },
-    async check() {
-      const data = await get("users/current.json");
-      if (!positiveId(data?.user?.id))
-        throw new RedmineError(
-          "invalid_response",
-          "A resposta não confirmou uma conta autenticada na API.",
-        );
-      return { authenticated: true };
-    },
-
-    async account() {
-      const data = await get("users/current.json");
-      if (!positiveId(data?.user?.id))
-        throw new RedmineError(
-          "invalid_response",
-          "A API não confirmou a conta atual.",
-        );
-      return {
-        id: data.user.id as number,
-        scope: createHash("sha256")
-          .update(JSON.stringify([config?.baseUrl, data.user.id]))
-          .digest("hex"),
-      };
-    },
-    async projectActivities(projectId: number) {
+  async function projectActivities(projectId: number) {
       const data = await get(
         `projects/${projectId}.json?include=time_entry_activities`,
       );
@@ -309,7 +270,45 @@ export function createRedmineClient(
       return activities
         .filter((a) => a.active !== false)
         .map((a) => ({ id: a.id as number, name: a.name as string }));
+    }
+
+  return {
+    id: "redmine" as const,
+    label: "Redmine" as const,
+    capabilities: { remoteDeletion: true } as const,
+    status() {
+      return {
+        configured: !!config,
+        hasApiKey: !!config?.apiKey,
+        certificateException: !!config?.allowInvalidCertificate,
+      };
     },
+    async check() {
+      const data = await get("users/current.json");
+      if (!positiveId(data?.user?.id))
+        throw new RedmineError(
+          "invalid_response",
+          "A resposta não confirmou uma conta autenticada na API.",
+        );
+      return { authenticated: true as const };
+    },
+
+    async account() {
+      const data = await get("users/current.json");
+      if (!positiveId(data?.user?.id))
+        throw new RedmineError(
+          "invalid_response",
+          "A API não confirmou a conta atual.",
+        );
+      return {
+        id: data.user.id as number,
+        scope: createHash("sha256")
+          .update(JSON.stringify([config?.baseUrl, data.user.id]))
+          .digest("hex"),
+      };
+    },
+    projectActivities,
+    availableActivities: projectActivities,
     async existingTimeEntries(snapshot: SubmissionSnapshot) {
       const ids: number[] = [];
       for (let offset = 0; offset < 10000; offset += 100) {
@@ -383,6 +382,20 @@ export function createRedmineClient(
         data?.time_entry?.id === id &&
         matchesTimeEntry(data.time_entry, snapshot)
       );
+    },
+    async deleteTimeEntry(id: number): Promise<"deleted" | "rejected" | "uncertain"> {
+      if (!config || !positiveId(id))
+        throw new RedmineError("configuration", "Configuração ou identificador remoto inválido.", 400);
+      try {
+        const response = await request(new URL(`time_entries/${id}.json`, config.baseUrl), {
+          method: "DELETE", redirect: "manual", signal: AbortSignal.timeout(10000),
+          headers: { Accept: "application/json", ...(config.apiKey ? { "X-Redmine-API-Key": config.apiKey } : {}) },
+        });
+        await response.body?.cancel();
+        if (response.status === 204) return "deleted";
+        if ([400, 401, 403, 405, 422].includes(response.status)) return "rejected";
+      } catch { /* A lost response cannot authorize local removal or an automatic retry. */ }
+      return "uncertain";
     },
     async createTimeEntry(snapshot: SubmissionSnapshot): Promise<{
       state: "confirmed" | "rejected" | "uncertain";
@@ -531,4 +544,4 @@ export function createRedmineClient(
   };
 }
 
-export type RedmineClient = ReturnType<typeof createRedmineClient>;
+export type RedmineClient = ReturnType<typeof createRedmineClient> & TimeTrackingProvider;

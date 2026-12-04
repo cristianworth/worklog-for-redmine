@@ -48,4 +48,22 @@ describe("saved pending selection", () => {
     day.entries = Array.from({ length: 101 }, (_, index) => ({ ...day.entries[0], id: `row-${index}` }));
     expect(pendingEntries([day.date], editor, {})).toHaveLength(101);
   });
+  it("omits hidden dates from Select All without altering their drafts or receipts", async () => {
+    const { days, editor, record } = await fixture();
+    const hidden = [days[1].date];
+    const shownDates = days.map((day) => day.date).filter((date) => !hidden.includes(date));
+    const receipts = {
+      [`${days[1].date}:${days[1].entries[0].id}`]: {
+        ...record,
+        state: "confirmed" as const,
+        snapshot: { ...record.snapshot, provider: "businessmap" as const, date: days[1].date, entryId: days[1].entries[0].id },
+      },
+    };
+    const selected = pendingEntries(shownDates, editor, receipts);
+    expect(selected.some((item) => item.date === days[1].date)).toBe(false);
+    expect(selected.some((item) => item.date === days[0].date)).toBe(true);
+    expect(selected.some((item) => item.date === days[2].date)).toBe(true);
+    expect(editor.days[days[1].date].entries).toHaveLength(days[1].entries.length);
+    expect(receipts[`${days[1].date}:${days[1].entries[0].id}`].state).toBe("confirmed");
+  });
 });

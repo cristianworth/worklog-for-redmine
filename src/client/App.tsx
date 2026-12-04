@@ -7,6 +7,7 @@ import { BatchReview } from "./BatchReview";
 import { canSelectEntry, pendingEntries } from "./submission-selection";
 import type { BatchSelection, SubmissionBatch } from "../shared/batches";
 import { SubmissionReview } from "./SubmissionReview";
+import { DeletionReview } from "./DeletionReview";
 import { publicDemoUrl, repositoryUrl } from "./app-links";
 import {
   acceptReceipt,
@@ -55,6 +56,7 @@ import { DaySection } from "./DaySection";
 import { RedmineSettings } from "./RedmineSettings";
 import { ActivityCatalogEditor } from "./ActivityCatalogEditor";
 import type { ActivityCatalog } from "../shared/activities";
+import type { ConnectionStatus } from "./data-access";
 import { useWorklogData } from "./WorklogDataProvider";
 import { DemoControls } from "./DemoControls";
 import worklogMark from "./assets/worklog-mark.svg?no-inline";
@@ -125,6 +127,32 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   const [catalogError, setCatalogError] = useState("");
   const [catalogDirty, setCatalogDirty] = useState(false);
   const [catalogRetry, setCatalogRetry] = useState(0);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus | null>(null);
+  useEffect(() => {
+    if (data.mode !== "local") return;
+    const controller = new AbortController();
+    data
+      .readConnectionStatus(controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setConnectionStatus(loaded);
+      })
+      .catch(() => {
+        /* Local drafts remain available even if status cannot be read yet. */
+      });
+    return () => controller.abort();
+  }, [data]);
+  const activeProvider =
+    data.mode === "demo"
+      ? "redmine"
+      : connectionStatus?.provider ?? "redmine";
+  const providerLabel =
+    data.mode === "demo"
+      ? "Redmine"
+      : connectionStatus?.providerLabel ?? "Redmine";
+  const remoteDeletionEnabled =
+    data.mode === "demo"
+      ? true
+      : connectionStatus?.capabilities?.remoteDeletion ?? true;
   useEffect(() => {
     const controller = new AbortController();
     setCatalogError("");
@@ -159,6 +187,13 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     entryId: string;
     revision: number;
   } | null>(null);
+  const [deletionReview, setDeletionReview] = useState<{ record: SubmissionRecord; revision: number } | null>(null);
+  const [removedDate, setRemovedDate] = useState<string | null>(null);
+  useEffect(() => {
+    if (!removedDate) return;
+    document.querySelector<HTMLButtonElement>(`button[aria-controls="day-content-${removedDate}"]`)?.focus();
+    setRemovedDate(null);
+  }, [removedDate]);
   const [receipts, setReceipts] = useState<Record<string, SubmissionRecord>>(
     {},
   );
@@ -167,10 +202,10 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   const [receiptRetry, setReceiptRetry] = useState(0);
   const receiveRecord = useCallback(
     (record: SubmissionRecord) =>
-      setReceipts((current) => ({
+      setReceipts((current) => acceptReceipt(current[`${record.snapshot.date}:${record.snapshot.entryId}`], record) ? ({
         ...current,
         [`${record.snapshot.date}:${record.snapshot.entryId}`]: record,
-      })),
+      }) : current),
     [],
   );
   const receiveBatch = useCallback((batch: SubmissionBatch) => {
@@ -239,7 +274,11 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       !receiptsLoaded ||
       loading ||
       saving ||
-      entries.some((item) => !canSelect(item.date, item.entryId))
+      entries.some(
+        (item) =>
+          !shownDates.includes(item.date) ||
+          !canSelect(item.date, item.entryId),
+      )
     )
       return;
     setBatchReview({
@@ -263,6 +302,8 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   }
   function openReview(date: string, entryId: string) {
     const day = editor.days[date];
+    const record = receipts[`${date}:${entryId}`];
+    if (day && record?.deletion) { setDeletionReview({ record, revision: day.revision }); return; }
     if (day) setReview({ date, entryId, revision: day.revision });
   }
 
@@ -495,7 +536,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           >
             <img className="brand-mark" src={worklogMark} width="44" height="44" alt="" />
             <span>
-              Worklog <small>for Redmine</small>
+              Worklog <small>{data.mode === "local" && connectionStatus?.provider === "businessmap" ? "Businessmap" : "for Redmine"}</small>
             </span>
           </a>
           <div className="header-actions">
@@ -517,9 +558,29 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           </div>
         </div>
       </header>
+      {deletionReview && <DeletionReview initial={deletionReview.record} revision={deletionReview.revision}
+        providerLabel={providerLabel}
+        onRecord={receiveRecord}
+        onClose={() => { setDeletionReview(null); setReceiptRetry((value) => value + 1); }}
+        onDeleted={() => {
+          const { date, entryId } = deletionReview.record.snapshot;
+          setEditor((current) => {
+            const day = current.days[date];
+            return day ? { ...current, days: { ...current.days, [date]: {
+              ...day, entries: day.entries.filter((entry) => entry.id !== entryId),
+            } } } : current;
+          });
+          setDeletionReview(null);
+          setRemovedDate(date);
+          setSelection([]);
+          setRetry((value) => value + 1);
+          setReceiptRetry((value) => value + 1);
+          setMessage(data.mode === "demo" ? "Exclusão simulada concluída. Nenhum acesso ao Redmine." : `Linha removida do ${providerLabel} e do Worklog. Recibo preservado no histórico.`);
+        }} />}
       {review && (
         <SubmissionReview
           {...review}
+          providerLabel={providerLabel}
           onClose={() => {
             setReview(null);
             setSelection([]);
@@ -530,6 +591,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       {batchReview && (
         <BatchReview
           {...batchReview}
+          providerLabel={providerLabel}
           onClose={() => {
             setBatchReview(null);
             setSelection([]);
@@ -541,7 +603,10 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       <main id="main-content" tabIndex={-1}>
         <div className="settings-area" hidden={!settingsOpen}>
           {settingsOpen && (
-            <RedmineSettings onClose={() => setSettingsOpen(false)} />
+            <RedmineSettings
+              onClose={() => setSettingsOpen(false)}
+              initialStatus={connectionStatus}
+            />
           )}
           <ActivityCatalogEditor
             catalog={catalog}
@@ -549,6 +614,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
             onSaved={setCatalog}
             onDirtyChange={setCatalogDirty}
             onReload={() => setCatalogRetry((current) => current + 1)}
+            providerLabel={providerLabel}
           />
         </div>
         <div className="page-heading">
@@ -716,7 +782,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
             <span className="draft-dot" />
             Rascunhos locais
             <span className="explanation-detail">
-              Salvar não envia horas ao Redmine.
+              Salvar não envia horas ao {providerLabel}.
             </span>
           </span>
           <div className="send-control">
@@ -901,6 +967,17 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
                 onSelectDay={() => toggleDay(date)}
                 onSendDay={() => openBatch(pendingDay(date))}
                 onResult={(entryId) => openReview(date, entryId)}
+                activeProvider={activeProvider}
+                onRemoveAppropriated={remoteDeletionEnabled ? (entryId) => {
+                  const record = receipts[`${date}:${entryId}`];
+                  if (
+                    record &&
+                    !hiddenDates.includes(date) &&
+                    !editor.dirtyDates.includes(date) &&
+                    (record.snapshot.provider ?? "redmine") === activeProvider
+                  )
+                    setDeletionReview({ record, revision: editor.days[date].revision });
+                } : undefined}
                 today={today}
                 copied={copied}
                 onChange={(entries) => changeEntries(date, entries)}
@@ -949,7 +1026,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
               <p>
                 {dirtyCount
                   ? "Salvar inclui todos os dias alterados, mesmo fora do período."
-                  : "Salvar rascunhos continua separado do envio ao Redmine."}
+                  : `Salvar rascunhos continua separado do envio ao ${providerLabel}.`}
               </p>
             </div>
           </div>

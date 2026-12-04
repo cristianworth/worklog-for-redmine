@@ -7,39 +7,15 @@ import express from "express";
 import { createApp, handleErrors } from "./app";
 import { openDraftStore } from "./storage";
 import { applicationIdentity } from "./runtime-info.mjs";
-
-import {
-  createRedmineClient,
-  readRedmineConfig,
-  RedmineError,
-} from "./redmine";
+import { createProviderFromEnv } from "./provider-factory";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const envPath = join(root, ".env");
 if (existsSync(envPath)) process.loadEnvFile(envPath);
-let redmine;
-try {
-  redmine = createRedmineClient(readRedmineConfig(process.env));
-} catch (error) {
-  if (!(error instanceof RedmineError)) throw error;
+// Invalid connection settings must not prevent access to local drafts.
+const provider = createProviderFromEnv(process.env, undefined, (error) => {
   console.error(error.message);
-  // Invalid connection settings must not prevent access to local drafts.
-  const configurationError = error;
-  redmine = {
-    ...createRedmineClient(null),
-    status: () => ({
-      configured: false,
-      hasApiKey: false,
-      certificateException: false,
-    }),
-    check: async () => {
-      throw configurationError;
-    },
-    issue: async (_id: string): Promise<never> => {
-      throw configurationError;
-    },
-  };
-}
+});
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error("PORT deve ser uma porta válida.");
@@ -53,7 +29,7 @@ await store.migrateActivities(
     `before-global-activities-${new Date().toISOString().replace(/[:.]/g, "-")}.sqlite`,
   ),
 );
-const app = createApp(store, redmine, {
+const app = createApp(store, provider, {
   instanceId: applicationIdentity(root),
   version: JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version,
   shutdownToken: process.env.WORKLOG_LAUNCHER_TOKEN,

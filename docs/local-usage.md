@@ -8,7 +8,9 @@ No Windows, o [Worklog.exe](windows-launcher.md) prepara dependências/build qua
 
 Uma instalação nova começa sem exemplos e com catálogo vazio. O Node abre `data/worklog.sqlite`, criando o arquivo somente se necessário. Reiniciar reutiliza os dados. O período é preferência do navegador; rascunhos, modelo, catálogo e recibos ficam no SQLite. Faça backup com o serviço parado e preserve os recibos junto dos rascunhos. Não troque o banco por uma cópia antiga enquanto a aplicação estiver aberta.
 
-Para consultar e enviar ao Redmine, copie `.env.example` para `.env` e preencha `REDMINE_URL` (HTTPS, preservando eventual subdiretório) e `REDMINE_API_KEY`, se necessário. Reinicie após editar: variáveis do processo prevalecem sobre `.env`. A chave só é lida pelo backend; nunca use variáveis `VITE_` para credenciais.
+Para consultar e enviar horas, copie `.env.example` para `.env`. Por padrão (`WORKLOG_PROVIDER=redmine`), preencha `REDMINE_URL` (HTTPS, preservando eventual subdiretório) e `REDMINE_API_KEY`, se necessário. Para usar o **Businessmap (API REST v2)**, defina `WORKLOG_PROVIDER=businessmap`, `BUSINESSMAP_URL` (HTTPS da sua conta) e `BUSINESSMAP_API_KEY`. Reinicie após editar: variáveis do processo prevalecem sobre `.env`. A chave só é lida pelo backend; nunca use variáveis `VITE_` para credenciais.
+
+Cada provedor mantém seu próprio catálogo de atividades no SQLite e recibos isolados por provedor, instância e conta (`scope`), preservando lançamentos históricos do Redmine sem colisão. No Businessmap, a duração em minutos é convertida para segundos no envio, observações são validadas até 1000 caracteres sem truncamento silencioso e a exclusão remota permanece desabilitada nesta versão. [ADR 001 — Multi-provedor](adr-001-multi-provider.md).
 
 Abra **Configurações → Testar acesso à API**. O teste lê somente a conta atual; não registra horas. O login do navegador não autentica o Node. Certificados são validados por padrão; a exceção opcional é restrita à origem configurada, aparece na interface e reduz a garantia de identidade do servidor. Não ative uma exceção global de TLS. [Detalhes e diagnóstico](redmine-access.md).
 
@@ -31,6 +33,10 @@ Para acrescentar tempo, clique no **+** verde à direita da duração. Digite o 
 **Salvar rascunhos** grava todos os dias alterados, inclusive fora do período visível. Catálogo e modelo salvam separadamente. Recolher um dia preserva edições e seleções. **Modelo do dia** permite iniciar uma data ainda não tocada com uma cópia independente; nunca substitui um dia existente, inclusive um dia salvo vazio. [Guia do modelo](day-template.md).
 
 Dias totalmente apropriados iniciam com tarefas recolhidas. Dias vazios, parcialmente apropriados, pendentes ou a conferir ficam abertos. Clique em qualquer área livre do cabeçalho para alternar; a seta continua disponível por teclado. Selecionar texto ou clicar nos botões não dispara a alternância do cabeçalho. Expandir/recolher manualmente prevalece enquanto a página estiver aberta; recarregar reaplica o padrão. Adicionar linha expande o dia e leva o foco à tarefa nova.
+
+## Remover uma linha apropriada
+
+Salve as alterações do dia, clique em **Remover linha** e confira tarefa, data e duração. **Excluir do Redmine e do Worklog** exclui o lançamento de horas e remove a linha local após confirmação remota; a tarefa/card e o recibo de auditoria são preservados. Cancelar não altera dados. Falha ou incerteza mantém a linha protegida: use **Ver resultado → Conferir exclusão**, sem repetir automaticamente a operação. No Businessmap, a exclusão remota fica desabilitada até validação dedicada de permissões e contrato; os recibos permanecem protegidos. [Limites, histórico e recuperação](time-entry-deletion.md).
 
 ## Envio e recuperação
 
