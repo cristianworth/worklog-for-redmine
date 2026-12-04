@@ -1,13 +1,13 @@
-import { RedmineError, type RedmineClient } from "./redmine";
+import { ProviderError, type TimeTrackingProvider } from "./provider";
 
 // Each instance belongs to one configured client. Nothing is persisted or shared across accounts.
-export function createIssueLookup(redmine: RedmineClient) {
-  type Issue = Awaited<ReturnType<RedmineClient["issue"]>>;
+export function createIssueLookup(provider: Pick<TimeTrackingProvider, "issue">) {
+  type Issue = Awaited<ReturnType<TimeTrackingProvider["issue"]>>;
   const cache = new Map<string, { expiresAt: number; result: Promise<Issue> }>();
   return function lookup(code: string, refresh = false): Promise<Issue> {
     if (!/^[1-9]\d*$/.test(code) || !Number.isSafeInteger(Number(code)))
       return Promise.reject(
-        new RedmineError(
+        new ProviderError(
           "invalid_issue",
           "Informe um código de tarefa inteiro e positivo.",
           400,
@@ -23,7 +23,7 @@ export function createIssueLookup(redmine: RedmineClient) {
       expiresAt: Date.now() + 10 * 60 * 1000,
       result: null! as Promise<Issue>,
     };
-    value.result = redmine.issue(code)
+    value.result = provider.issue(code)
       .then((issue) => {
         value.expiresAt = Date.now() + 10 * 60 * 1000;
         return issue;

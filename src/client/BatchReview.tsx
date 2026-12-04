@@ -18,11 +18,13 @@ export function BatchReview({
   batchId,
   onClose,
   onBatch,
+  providerLabel = "Redmine",
 }: {
   entries?: BatchSelection[];
   batchId?: string;
   onClose(): void;
   onBatch(batch: SubmissionBatch): void;
+  providerLabel?: string;
 }) {
   const data = useWorklogData();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -243,8 +245,8 @@ export function BatchReview({
                             record?.state === "prepared" &&
                             batch.state === "prepared" && (
                               <small className="result-uncertain">
-                                A API não fornece o catálogo do projeto; confira
-                                o código. O Redmine validará a atividade na
+                                A API não fornece o catálogo remoto; confira
+                                o código. O {providerLabel} validará a atividade na
                                 criação.
                               </small>
                             )}

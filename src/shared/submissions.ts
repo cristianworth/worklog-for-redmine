@@ -1,4 +1,5 @@
 import { isWorkDate, type Draft, type DraftDay } from "./worklogs";
+export type ProviderId = "redmine" | "businessmap";
 export type SubmissionState =
   "prepared" | "sending" | "confirmed" | "rejected" | "uncertain" | "existing" | "deleted";
 export interface SubmissionDeletion {
@@ -9,6 +10,7 @@ export interface SubmissionDeletion {
   events: { at: string; state: SubmissionDeletion["state"]; message: string }[];
 }
 export interface SubmissionSnapshot {
+  provider?: ProviderId;
   date: string;
   entryId: string;
   dayRevision: number;

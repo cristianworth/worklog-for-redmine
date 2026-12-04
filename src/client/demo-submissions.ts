@@ -1,5 +1,5 @@
 import { resolveActivity } from "../shared/activities";
-import { canConfirmBatch, orderBatchSelection, validateBatchSelection, type BatchSelection, type SubmissionBatch } from "../shared/batches";
+import { canConfirmBatch, orderBatchExecution, orderBatchSelection, validateBatchSelection, type BatchSelection, type SubmissionBatch } from "../shared/batches";
 import { canDeleteSubmission, matchesReceiptDraft, nextDeletion, isSubmissionLocked, submissionDraft, type SubmissionRecord, type SubmissionSnapshot } from "../shared/submissions";
 import type { DraftDay } from "../shared/worklogs";
 import { DataAccessError, type IssueDetails, type SubmissionAction } from "./data-access";
@@ -182,7 +182,7 @@ export function createDemoSubmissions(store: DemoStore, exclusive: DemoExclusive
       return;
     }
     let interrupted = false;
-    for (const item of batch.items) {
+    for (const item of orderBatchExecution(batch.items)) {
       if (item.record?.state !== "prepared") continue;
       try {
         item.record = await sendRaw(item.record.id);

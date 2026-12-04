@@ -17,7 +17,7 @@ Uma aplicação pessoal, com dois modos e a mesma interface. O modo local usa No
 | Rotas e fronteira HTTP | `src/server/app.ts` |
 | Persistência/revisões/recibos | `src/server/storage.ts` |
 | Fluxo individual/lotes | `src/server/submissions.ts`, `batches.ts` |
-| API, transporte e cache temporário | `redmine.ts`, `redmine-transport.ts`, `issue-lookup.ts` |
+| Contrato de provedor e adaptadores | `provider.ts`, `provider-factory.ts`, `redmine.ts`, `businessmap.ts`, `redmine-transport.ts`, `issue-lookup.ts` |
 
 ## Fluxos principais
 

@@ -3,9 +3,15 @@ import { LoaderCircle, PlugZap, X } from "lucide-react";
 import { useWorklogData } from "./WorklogDataProvider";
 import type { ConnectionStatus } from "./data-access";
 
-export function RedmineSettings({ onClose }: { onClose(): void }) {
+export function RedmineSettings({
+  onClose,
+  initialStatus = null,
+}: {
+  onClose(): void;
+  initialStatus?: ConnectionStatus | null;
+}) {
   const data = useWorklogData();
-  const [status, setStatus] = useState<ConnectionStatus | null>(null);
+  const [status, setStatus] = useState<ConnectionStatus | null>(initialStatus);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -42,10 +48,13 @@ export function RedmineSettings({ onClose }: { onClose(): void }) {
       setBusy(false);
     }
   }
+  const providerId = status?.provider ?? "redmine";
+  const providerLabel = status?.providerLabel ?? (providerId === "businessmap" ? "Businessmap" : "Redmine");
+  const isBusinessmap = providerId === "businessmap";
   return (
     <section className="settings-panel" aria-labelledby="settings-title">
       <div className="settings-heading">
-        <h2 id="settings-title">Acesso ao Redmine</h2>
+        <h2 id="settings-title">Acesso ao {providerLabel}</h2>
         <button
           className="icon-button"
           aria-label="Fechar configurações"
@@ -57,19 +66,24 @@ export function RedmineSettings({ onClose }: { onClose(): void }) {
       </div>
       {data.mode === "demo" ? <p>Simulação isolada, sem endereço, chave ou conexão com o Redmine.</p> : <>
       <p>
-        Conexão para consultar tarefas e enviar horas após revisão e
-        confirmação. Salvar rascunhos continua independente do Redmine.
+        Conexão para consultar {isBusinessmap ? "cards" : "tarefas"} e enviar horas após revisão e
+        confirmação. Salvar rascunhos continua independente do {providerLabel}.
       </p>
       <p className="connection-status">
         {status
           ? status.configured
-            ? `Endereço configurado · ${status.hasApiKey ? "chave de API configurada" : "sem chave de API"}`
-            : "Acesso ainda não configurado"
+            ? `Provedor ${providerLabel} · endereço configurado · ${status.hasApiKey ? "chave de API configurada" : "sem chave de API"}`
+            : `Provedor ${providerLabel} · acesso ainda não configurado`
           : "Conferindo configuração…"}
       </p>
+      {status?.capabilities?.remoteDeletion === false && (
+        <p className="settings-note" role="status">
+          A exclusão remota de lançamentos apropriados está desabilitada para {providerLabel} nesta versão. Recibos existentes permanecem protegidos.
+        </p>
+      )}
       {status?.certificateException && (
         <p className="certificate-warning" role="status">
-          Exceção de certificado ativa para este Redmine. A conexão permanece
+          Exceção de certificado ativa para este {providerLabel}. A conexão permanece
           criptografada, mas a identidade do servidor não é validada pelo
           certificado.
         </p>
@@ -89,9 +103,20 @@ export function RedmineSettings({ onClose }: { onClose(): void }) {
           )}
         </li>
         <li>
-          Preencha <code>REDMINE_URL</code> com o endereço HTTPS. Se necessário,
-          obtenha sua chave em Minha conta no Redmine e preencha{" "}
-          <code>REDMINE_API_KEY</code>.
+          {isBusinessmap ? (
+            <>
+              Mantenha <code>WORKLOG_PROVIDER=businessmap</code>, preencha{" "}
+              <code>BUSINESSMAP_URL</code> com o endereço HTTPS da sua conta e
+              preencha <code>BUSINESSMAP_API_KEY</code> com sua chave da API v2.
+            </>
+          ) : (
+            <>
+              Preencha <code>REDMINE_URL</code> com o endereço HTTPS. Se necessário,
+              obtenha sua chave em Minha conta no Redmine e preencha{" "}
+              <code>REDMINE_API_KEY</code>. Para usar o Businessmap, defina{" "}
+              <code>WORKLOG_PROVIDER=businessmap</code>.
+            </>
+          )}
         </li>
         <li>
           Salve seus rascunhos, reinicie a aplicação e use o teste abaixo.

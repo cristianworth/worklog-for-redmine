@@ -8,6 +8,7 @@ import {
   nextDeletion,
   normalizeReceipt,
   receiptTimestamp,
+  type ProviderId,
   type SubmissionRecord,
   type SubmissionState,
 } from "../shared/submissions";
@@ -70,11 +71,20 @@ export function openDraftStore(filename: string) {
   db.exec(`CREATE TABLE IF NOT EXISTS activity_catalog (
     id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, activities TEXT NOT NULL
   )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS provider_activity_catalogs (
+    provider TEXT PRIMARY KEY, revision INTEGER NOT NULL, activities TEXT NOT NULL
+  )`);
 
-  function readActivities(): ActivityCatalog {
-    const row = db
-      .prepare("SELECT revision, activities FROM activity_catalog WHERE id = 1")
-      .get() as { revision: number; activities: string } | undefined;
+  function readActivities(provider: ProviderId = "redmine"): ActivityCatalog {
+    const row = (
+      provider === "redmine"
+        ? db
+            .prepare("SELECT revision, activities FROM activity_catalog WHERE id = 1")
+            .get()
+        : db
+            .prepare("SELECT revision, activities FROM provider_activity_catalogs WHERE provider = ?")
+            .get(provider)
+    ) as { revision: number; activities: string } | undefined;
     return row
       ? validateActivityCatalog({
           revision: row.revision,
@@ -126,19 +136,26 @@ export function openDraftStore(filename: string) {
       throw error;
     }
   }
-  function saveActivities(input: unknown): ActivityCatalog {
+  function saveActivities(input: unknown, provider: ProviderId = "redmine"): ActivityCatalog {
     const catalog = validateActivityCatalog(input);
     db.exec("BEGIN IMMEDIATE");
     try {
-      if (readActivities().revision !== catalog.revision)
+      if (readActivities(provider).revision !== catalog.revision)
         throw new ConflictError(
           "O catálogo foi alterado em outra aba. Suas edições continuam aqui; copie-as e recarregue o catálogo antes de salvar.",
         );
       const saved = { ...catalog, revision: catalog.revision + 1 };
-      db.prepare(
-        `INSERT INTO activity_catalog (id, revision, activities) VALUES (1, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, activities = excluded.activities`,
-      ).run(saved.revision, JSON.stringify(saved.activities));
+      if (provider === "redmine") {
+        db.prepare(
+          `INSERT INTO activity_catalog (id, revision, activities) VALUES (1, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, activities = excluded.activities`,
+        ).run(saved.revision, JSON.stringify(saved.activities));
+      } else {
+        db.prepare(
+          `INSERT INTO provider_activity_catalogs (provider, revision, activities) VALUES (?, ?, ?)
+          ON CONFLICT(provider) DO UPDATE SET revision = excluded.revision, activities = excluded.activities`,
+        ).run(provider, saved.revision, JSON.stringify(saved.activities));
+      }
       db.exec("COMMIT");
       return saved;
     } catch (error) {
@@ -192,7 +209,7 @@ export function openDraftStore(filename: string) {
       entry.minutes !== s.minutes ||
       entry.comment !== s.comment ||
       entry.activity !== s.activityName ||
-      readActivities().revision !== s.catalogRevision
+      readActivities(s.provider ?? "redmine").revision !== s.catalogRevision
     )
       throw new ConflictError(
         "O rascunho ou catálogo mudou após a revisão. Prepare uma nova revisão antes de enviar.",
@@ -331,13 +348,15 @@ export function openDraftStore(filename: string) {
       );
     if (record.deletion) return record;
     const now = new Date().toISOString();
+    const providerLabel =
+      record.snapshot.provider === "businessmap" ? "Businessmap" : "Redmine";
     const messages = {
       matched:
-        "Lançamento conferido no Redmine. Os campos correspondem; nenhum envio foi realizado.",
+        `Lançamento conferido no ${providerLabel}. Os campos correspondem; nenhum envio foi realizado.`,
       missing:
         "O registro não foi encontrado ou está oculto para esta conta. A confirmação original foi preservada; o reenvio continua bloqueado.",
       different:
-        "Os campos atuais no Redmine divergem do recibo original. Confira manualmente; o reenvio continua bloqueado.",
+        `Os campos atuais no ${providerLabel} divergem do recibo original. Confira manualmente; o reenvio continua bloqueado.`,
       unavailable:
         "Não foi possível concluir a conferência. A confirmação original foi preservada; o reenvio continua bloqueado.",
     };

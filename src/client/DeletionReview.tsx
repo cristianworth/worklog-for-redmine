@@ -5,12 +5,13 @@ import { shortDate } from "./period";
 import { useWorklogData } from "./WorklogDataProvider";
 import { formatReceiptDate } from "./ReceiptBadge";
 
-export function DeletionReview({ initial, revision, onRecord, onDeleted, onClose }: {
+export function DeletionReview({ initial, revision, onRecord, onDeleted, onClose, providerLabel = "Redmine" }: {
   initial: SubmissionRecord;
   revision: number;
   onRecord(record: SubmissionRecord): void;
   onDeleted(): void;
   onClose(): void;
+  providerLabel?: string;
 }) {
   const access = useWorklogData();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -49,12 +50,12 @@ export function DeletionReview({ initial, revision, onRecord, onDeleted, onClose
     <div className="submission-heading"><h2 id="deletion-title">{simulated ? "Simular exclusão da linha?" : "Remover linha apropriada?"}</h2></div>
     <p>{simulated
       ? "Esta ação simula a exclusão do lançamento e remove a linha do Worklog neste navegador. Nenhum acesso ao Redmine será realizado."
-      : "Esta ação excluirá o lançamento de horas do Redmine e removerá a linha do Worklog."}</p>
+      : `Esta ação excluirá o lançamento de horas do ${providerLabel} e removerá a linha do Worklog.`}</p>
     <div className="submission-issue"><strong>Tarefa #{s.issueId} · {s.subject}</strong></div>
     <dl className="submission-details">
       <div><dt>Data</dt><dd>{shortDate(s.date)}</dd></div>
       <div><dt>Duração</dt><dd>{formatDuration(s.minutes)}</dd></div>
-      <div><dt>{simulated ? "ID fictício" : "Lançamento no Redmine"}</dt><dd>#{record.remoteId}</dd></div>
+      <div><dt>{simulated ? "ID fictício" : `Lançamento no ${providerLabel}`}</dt><dd>#{record.remoteId}</dd></div>
       <div><dt>Atividade</dt><dd>{s.activityName}</dd></div>
     </dl>
     <div className="submission-comment"><span>Observação</span><p>{s.comment}</p></div>
@@ -68,7 +69,7 @@ export function DeletionReview({ initial, revision, onRecord, onDeleted, onClose
       <button autoFocus className="button quiet" disabled={busy} onClick={onClose}>{record.deletion ? "Fechar" : "Cancelar"}</button>
       {(record.deletion || needsCheck) && record.state !== "deleted" && <button className="button secondary" disabled={busy} onClick={() => act(false)}>Conferir exclusão</button>}
       {canDeleteSubmission(record) && !needsCheck && <button className="button primary" disabled={busy} onClick={() => act(true)}>
-        {simulated ? "Confirmar exclusão simulada" : "Excluir do Redmine e do Worklog"}
+        {simulated ? "Confirmar exclusão simulada" : `Excluir do ${providerLabel} e do Worklog`}
       </button>}
     </div>
   </dialog>;

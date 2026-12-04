@@ -55,6 +55,7 @@ import { DaySection } from "./DaySection";
 import { RedmineSettings } from "./RedmineSettings";
 import { ActivityCatalogEditor } from "./ActivityCatalogEditor";
 import type { ActivityCatalog } from "../shared/activities";
+import type { ConnectionStatus } from "./data-access";
 import { useWorklogData } from "./WorklogDataProvider";
 import { DemoControls } from "./DemoControls";
 import worklogMark from "./assets/worklog-mark.svg?no-inline";
@@ -116,6 +117,32 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   const [catalogError, setCatalogError] = useState("");
   const [catalogDirty, setCatalogDirty] = useState(false);
   const [catalogRetry, setCatalogRetry] = useState(0);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus | null>(null);
+  useEffect(() => {
+    if (data.mode !== "local") return;
+    const controller = new AbortController();
+    data
+      .readConnectionStatus(controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setConnectionStatus(loaded);
+      })
+      .catch(() => {
+        /* Local drafts remain available even if status cannot be read yet. */
+      });
+    return () => controller.abort();
+  }, [data]);
+  const activeProvider =
+    data.mode === "demo"
+      ? "redmine"
+      : connectionStatus?.provider ?? "redmine";
+  const providerLabel =
+    data.mode === "demo"
+      ? "Redmine"
+      : connectionStatus?.providerLabel ?? "Redmine";
+  const remoteDeletionEnabled =
+    data.mode === "demo"
+      ? true
+      : connectionStatus?.capabilities?.remoteDeletion ?? true;
   useEffect(() => {
     const controller = new AbortController();
     setCatalogError("");
@@ -485,7 +512,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           >
             <img className="brand-mark" src={worklogMark} width="44" height="44" alt="" />
             <span>
-              Worklog <small>for Redmine</small>
+              Worklog <small>{data.mode === "local" && connectionStatus?.provider === "businessmap" ? "Businessmap" : "for Redmine"}</small>
             </span>
           </a>
           <div className="header-actions">
@@ -508,6 +535,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
         </div>
       </header>
       {deletionReview && <DeletionReview initial={deletionReview.record} revision={deletionReview.revision}
+        providerLabel={providerLabel}
         onRecord={receiveRecord}
         onClose={() => { setDeletionReview(null); setReceiptRetry((value) => value + 1); }}
         onDeleted={() => {
@@ -523,11 +551,12 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           setSelection([]);
           setRetry((value) => value + 1);
           setReceiptRetry((value) => value + 1);
-          setMessage(data.mode === "demo" ? "Exclusão simulada concluída. Nenhum acesso ao Redmine." : "Linha removida do Redmine e do Worklog. Recibo preservado no histórico.");
+          setMessage(data.mode === "demo" ? "Exclusão simulada concluída. Nenhum acesso ao Redmine." : `Linha removida do ${providerLabel} e do Worklog. Recibo preservado no histórico.`);
         }} />}
       {review && (
         <SubmissionReview
           {...review}
+          providerLabel={providerLabel}
           onClose={() => {
             setReview(null);
             setSelection([]);
@@ -538,6 +567,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       {batchReview && (
         <BatchReview
           {...batchReview}
+          providerLabel={providerLabel}
           onClose={() => {
             setBatchReview(null);
             setSelection([]);
@@ -549,7 +579,10 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       <main id="main-content" tabIndex={-1}>
         <div className="settings-area" hidden={!settingsOpen}>
           {settingsOpen && (
-            <RedmineSettings onClose={() => setSettingsOpen(false)} />
+            <RedmineSettings
+              onClose={() => setSettingsOpen(false)}
+              initialStatus={connectionStatus}
+            />
           )}
           <ActivityCatalogEditor
             catalog={catalog}
@@ -557,6 +590,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
             onSaved={setCatalog}
             onDirtyChange={setCatalogDirty}
             onReload={() => setCatalogRetry((current) => current + 1)}
+            providerLabel={providerLabel}
           />
         </div>
         <div className="page-heading">
@@ -889,11 +923,16 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
               onSelectDay={() => toggleDay(date)}
               onSendDay={() => openBatch(pendingDay(date))}
               onResult={(entryId) => openReview(date, entryId)}
-              onRemoveAppropriated={(entryId) => {
+              activeProvider={activeProvider}
+              onRemoveAppropriated={remoteDeletionEnabled ? (entryId) => {
                 const record = receipts[`${date}:${entryId}`];
-                if (record && !editor.dirtyDates.includes(date))
+                if (
+                  record &&
+                  !editor.dirtyDates.includes(date) &&
+                  (record.snapshot.provider ?? "redmine") === activeProvider
+                )
                   setDeletionReview({ record, revision: editor.days[date].revision });
-              }}
+              } : undefined}
               today={today}
               copied={copied}
               onChange={(entries) => changeEntries(date, entries)}
@@ -938,7 +977,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
               <p>
                 {dirtyCount
                   ? "Salvar inclui todos os dias alterados, mesmo fora do período."
-                  : "Salvar rascunhos continua separado do envio ao Redmine."}
+                  : `Salvar rascunhos continua separado do envio ao ${providerLabel}.`}
               </p>
             </div>
           </div>

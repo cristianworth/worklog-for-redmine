@@ -246,7 +246,7 @@ describe("batch submission", () => {
         .every(([, options]) => !String(options?.body).includes("status_id")),
     ).toBe(true);
   });
-  it("reviews and submits selected dates newest first while preserving the selection within each day", async () => {
+  it("reviews newest first and submits selected dates chronologically oldest first while preserving selection within each day", async () => {
     const t = setup(":memory:", ["2026-10-13", "2026-10-14"]);
     const selections = [t.selections[1], t.selections[5], t.selections[0], t.selections[3]];
     const original = structuredClone(selections);
@@ -260,13 +260,13 @@ describe("batch submission", () => {
     expect(result.state).toBe("finished");
     expect(t.posts()).toBe(4);
     expect(t.rows.map((r) => r.spent_on)).toEqual([
-      "2026-10-14",
-      "2026-10-14",
       "2026-10-13",
       "2026-10-13",
+      "2026-10-14",
+      "2026-10-14",
     ]);
     expect(t.rows.map((row) => row.comments)).toEqual([
-      "Synthetic work 3", "Synthetic work 1", "Synthetic work 2", "Synthetic work 1",
+      "Synthetic work 2", "Synthetic work 1", "Synthetic work 3", "Synthetic work 1",
     ]);
     expect(t.service.get(review.id).items.map((item) => item.selection)).toEqual(review.items.map((item) => item.selection));
   });
@@ -339,7 +339,7 @@ describe("batch submission", () => {
     expect(next.state).toBe("finished");
     expect(t.posts()).toBe(4);
   });
-  it("stops before older dates after a rejection while preserving the newer confirmed date", async () => {
+  it("stops before newer dates after a rejection while preserving the older confirmed date", async () => {
     const t = setup(":memory:", ["2026-10-12", "2026-10-13", "2026-10-14"]);
     const selections = t.selections.filter((item) => item.entryId === "row-1");
     const review = await t.service.prepare(selections);
@@ -347,11 +347,11 @@ describe("batch submission", () => {
     const result = await t.service.start(review.id);
     expect(result.state).toBe("interrupted");
     expect(result.items.map((item) => [item.selection.date, item.record?.state])).toEqual([
-      ["2026-10-14", "confirmed"], ["2026-10-13", "rejected"], ["2026-10-12", "prepared"],
+      ["2026-10-14", "prepared"], ["2026-10-13", "rejected"], ["2026-10-12", "confirmed"],
     ]);
     const attempted = t.request.mock.calls.filter(([, options]) => options?.method === "POST")
       .map(([, options]) => JSON.parse(String(options!.body)).time_entry.spent_on);
-    expect(attempted).toEqual(["2026-10-14", "2026-10-13"]);
+    expect(attempted).toEqual(["2026-10-12", "2026-10-13"]);
     expect(t.posts()).toBe(2);
     expect(() => t.service.start(review.id)).toThrow();
   });
