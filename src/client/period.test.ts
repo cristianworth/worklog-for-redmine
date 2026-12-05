@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  dateOrderStorageKey,
   dateRange,
   workdayRange,
   newestFirst,
+  orderDates,
+  parseStoredDateOrder,
+  restoreDateOrder,
   endDate,
   localDate,
   restorePeriod,
@@ -12,6 +16,36 @@ import {
 } from "./period";
 
 describe("calendar period", () => {
+  it("orders workdays descending or ascending without mutating the input array", () => {
+    const canonical = ["2026-10-28", "2026-10-26", "2026-10-30"];
+    const snapshot = [...canonical];
+    expect(orderDates(canonical, "desc")).toEqual([
+      "2026-10-30",
+      "2026-10-28",
+      "2026-10-26",
+    ]);
+    expect(orderDates(canonical, "asc")).toEqual([
+      "2026-10-26",
+      "2026-10-28",
+      "2026-10-30",
+    ]);
+    expect(canonical).toEqual(snapshot);
+  });
+  it("restores only valid date sort orders and falls back safely to desc", () => {
+    expect(dateOrderStorageKey).toBe("worklog.dateOrder");
+    expect(restoreDateOrder("desc")).toBe("desc");
+    expect(restoreDateOrder("asc")).toBe("asc");
+    for (const invalid of [null, undefined, "", "oldest", "newest", 42, {}, []]) {
+      expect(restoreDateOrder(invalid)).toBe("desc");
+    }
+    expect(parseStoredDateOrder(JSON.stringify("asc"))).toBe("asc");
+    expect(parseStoredDateOrder(JSON.stringify("desc"))).toBe("desc");
+    expect(parseStoredDateOrder("asc")).toBe("asc");
+    expect(parseStoredDateOrder("desc")).toBe("desc");
+    for (const raw of [null, "", "oldest", "42", "{invalid-json", "null"]) {
+      expect(parseStoredDateOrder(raw)).toBe("desc");
+    }
+  });
   it("restores distinct valid hidden dates without hiding other Fridays", () => {
     const hidden = restoreHiddenDates(["2026-11-20", "2026-11-20", "2026-02-30", 7]);
     expect(hidden).toEqual(["2026-11-20"]);

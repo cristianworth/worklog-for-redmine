@@ -1,5 +1,6 @@
 import { isSubmissionLocked, type SubmissionRecord } from "../shared/submissions";
 import type { EditorState } from "./editor";
+import { orderDates, type DateSortOrder } from "./period";
 
 export function canSelectEntry(
   editor: EditorState,
@@ -16,11 +17,12 @@ export function canSelectEntry(
 }
 
 export function pendingEntries(
-  dates: string[],
+  dates: readonly string[],
   editor: EditorState,
   receipts: Record<string, SubmissionRecord>,
+  order: DateSortOrder = "desc",
 ) {
-  return dates.toSorted((a, b) => b.localeCompare(a)).flatMap((date) => (editor.days[date]?.entries ?? [])
+  return orderDates(dates, order).flatMap((date) => (editor.days[date]?.entries ?? [])
     .filter((entry) => canSelectEntry(editor, receipts, date, entry.id))
     .map((entry) => ({ date, entryId: entry.id })));
 }
