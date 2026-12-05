@@ -16,7 +16,9 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowDownWideNarrow,
   ArrowRight,
+  ArrowUpNarrowWide,
   CalendarRange,
   Database,
   FlaskConical,
@@ -36,10 +38,13 @@ import {
   endDate,
   localDate,
   periodStorageKey,
-  newestFirst,
+  dateOrderStorageKey,
+  orderDates,
+  parseStoredDateOrder,
   restorePeriod,
   restoreHiddenDates,
   shortDate,
+  type DateSortOrder,
   type PeriodPreference,
 } from "./period";
 import {
@@ -87,6 +92,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   const data = useWorklogData();
   const storageKey = data.mode === "demo" ? "worklog.demo.period" : periodStorageKey;
   const hiddenStorageKey = data.mode === "demo" ? "worklog.demo.hiddenDates" : "worklog.hiddenDates";
+  const orderStorageKey = data.mode === "demo" ? "worklog.demo.dateOrder" : dateOrderStorageKey;
   const saveLocation = data.mode === "demo"
     ? data.demo?.persistent ? "neste navegador" : "nesta sessão de demonstração"
     : "neste computador";
@@ -102,6 +108,11 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     if (resetPeriod) return [];
     try { return restoreHiddenDates(JSON.parse(localStorage.getItem(hiddenStorageKey) ?? "null")); }
     catch { return []; }
+  });
+  const [dateOrder, setDateOrder] = useState<DateSortOrder>(() => {
+    if (resetPeriod) return "desc";
+    try { return parseStoredDateOrder(localStorage.getItem(orderStorageKey)); }
+    catch { return "desc"; }
   });
   const shownDates = visibleDates.filter((date) => !hiddenDates.includes(date));
   const [showHiddenDays, setShowHiddenDays] = useState(false);
@@ -210,7 +221,9 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   );
   const receiveBatch = useCallback((batch: SubmissionBatch) => {
     setRecentBatches((current) =>
-      [batch, ...current.filter((value) => value.id !== batch.id)].slice(0, 20),
+      [batch, ...current.filter((value) => value.id !== batch.id)]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 20),
     );
     setReceipts((current) => {
       const next = { ...current };
@@ -256,7 +269,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     return () => controller.abort();
   }, [data, period.from, effectiveEnd, receiptRetry]);
   const canSelect = (date: string, entryId: string) => canSelectEntry(editor, receipts, date, entryId);
-  const visiblePending = pendingEntries(shownDates, editor, receipts);
+  const visiblePending = pendingEntries(shownDates, editor, receipts, dateOrder);
   const canReview =
     !!selection.length &&
     selection.length <= 100 &&
@@ -265,7 +278,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     !saving &&
     selection.every((item) => shownDates.includes(item.date) && canSelect(item.date, item.entryId));
   function pendingDay(date: string) {
-    return pendingEntries([date], editor, receipts);
+    return pendingEntries([date], editor, receipts, dateOrder);
   }
   function openBatch(entries: { date: string; entryId: string }[]) {
     if (
@@ -404,6 +417,17 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     try { localStorage.setItem(hiddenStorageKey, JSON.stringify(hiddenDates)); }
     catch { setPreferenceNotice("O navegador não permitiu lembrar os dias ocultos. Os rascunhos não foram alterados."); }
   }, [hiddenDates, hiddenStorageKey]);
+
+  useEffect(() => {
+    try { localStorage.setItem(orderStorageKey, JSON.stringify(dateOrder)); }
+    catch { setPreferenceNotice("O navegador não permitiu lembrar a ordem das datas. Os rascunhos não foram alterados."); }
+  }, [dateOrder, orderStorageKey]);
+
+  function changeDateOrder(next: DateSortOrder) {
+    if (next === dateOrder) return;
+    setPreferenceNotice("");
+    setDateOrder(next);
+  }
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
@@ -591,6 +615,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       {batchReview && (
         <BatchReview
           {...batchReview}
+          dateOrder={dateOrder}
           providerLabel={providerLabel}
           onClose={() => {
             setBatchReview(null);
@@ -701,7 +726,9 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           <div className="period-title">
             <CalendarRange size={18} aria-hidden="true" />
             <h2>Período de trabalho</h2>
-            <span className="period-hint">Segunda a sexta, mais recente primeiro</span>
+            <span className="period-hint">
+              Segunda a sexta, {dateOrder === "desc" ? "mais recentes primeiro" : "mais antigas primeiro"}
+            </span>
           </div>
           <div className="period-controls">
             <label className="date-field" htmlFor="period-start">
@@ -748,6 +775,43 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
                 Até hoje<small>Acompanha a data atual</small>
               </span>
             </label>
+            <div className="date-order-field" role="group" aria-labelledby="date-order-label">
+              <span id="date-order-label" className="date-order-label">
+                Ordem das datas · {dateOrder === "desc" ? "mais recentes primeiro" : "mais antigas primeiro"}
+              </span>
+              <div className="date-order-buttons">
+                <button
+                  type="button"
+                  className={`button date-order-option ${dateOrder === "desc" ? "is-active" : "secondary"}`}
+                  aria-pressed={dateOrder === "desc"}
+                  onClick={() => changeDateOrder("desc")}
+                >
+                  {dateOrder === "desc" ? (
+                    <Check size={15} aria-hidden="true" />
+                  ) : (
+                    <ArrowDownWideNarrow size={15} aria-hidden="true" />
+                  )}
+                  <span>
+                    Decrescente <small>Mais recentes</small>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={`button date-order-option ${dateOrder === "asc" ? "is-active" : "secondary"}`}
+                  aria-pressed={dateOrder === "asc"}
+                  onClick={() => changeDateOrder("asc")}
+                >
+                  {dateOrder === "asc" ? (
+                    <Check size={15} aria-hidden="true" />
+                  ) : (
+                    <ArrowUpNarrowWide size={15} aria-hidden="true" />
+                  )}
+                  <span>
+                    Crescente <small>Mais antigas</small>
+                  </span>
+                </button>
+              </div>
+            </div>
             <span className="period-auto" role="status">
               {loading ? (
                 <>
@@ -923,7 +987,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           Exibir dias ocultados
         </label>
         <div className="days-list" aria-busy={loading}>
-          {newestFirst(visibleDates).map((date) => (
+          {orderDates(visibleDates, dateOrder).map((date) => (
             <div key={date} hidden={hiddenDates.includes(date) && !showHiddenDays}>
               <DaySection
                 onHide={() => {

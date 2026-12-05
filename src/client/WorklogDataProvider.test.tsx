@@ -21,15 +21,61 @@ describe("replaceable worklog data access", () => {
     expect(renderApp(demo)).toContain("dados e envios simulados");
     expect(getItem).toHaveBeenCalledWith("worklog.demo.period");
     expect(getItem).toHaveBeenCalledWith("worklog.demo.hiddenDates");
+    expect(getItem).toHaveBeenCalledWith("worklog.demo.dateOrder");
     expect(renderApp(local)).toContain("Banco local");
     expect(getItem).toHaveBeenCalledWith("worklog.period");
     expect(getItem).toHaveBeenCalledWith("worklog.hiddenDates");
+    expect(getItem).toHaveBeenCalledWith("worklog.dateOrder");
     const renderSettings = (value: WorklogDataAccess) => renderToStaticMarkup(
       <WorklogDataProvider value={value}><RedmineSettings onClose={() => {}} /></WorklogDataProvider>,
     );
     expect(renderSettings(demo)).not.toContain(".env");
     expect(renderSettings(demo)).toContain("Conferir simulação");
     expect(renderSettings(local)).toContain(".env");
+  });
+  it("restores date order independently per mode and falls back safely on invalid or blocked storage", () => {
+    const entries = new Map<string, string>([
+      ["worklog.demo.dateOrder", JSON.stringify("asc")],
+      ["worklog.dateOrder", "{corrupted"],
+    ]);
+    vi.stubGlobal("localStorage", {
+      getItem: vi.fn((key: string) => entries.get(key) ?? null),
+      setItem: vi.fn(),
+    });
+    const demoHtml = renderToStaticMarkup(
+      <WorklogDataProvider value={createDemoDataAccess()}>
+        <App />
+      </WorklogDataProvider>,
+    );
+    expect(demoHtml).toContain("Segunda a sexta, mais antigas primeiro");
+    expect(demoHtml).toContain("Ordem das datas · mais antigas primeiro");
+    expect(demoHtml).not.toContain("mais recentes primeiro");
+    expect(demoHtml).toMatch(/aria-pressed="true"[^>]*>.*Crescente/s);
+
+    const localHtml = renderToStaticMarkup(
+      <WorklogDataProvider value={createHttpDataAccess()}>
+        <App />
+      </WorklogDataProvider>,
+    );
+    expect(localHtml).toContain("Segunda a sexta, mais recentes primeiro");
+    expect(localHtml).toContain("Ordem das datas · mais recentes primeiro");
+    expect(localHtml).not.toContain("mais antigas primeiro");
+    expect(localHtml).toMatch(/aria-pressed="true"[^>]*>.*Decrescente/s);
+
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("SecurityError");
+      },
+      setItem: () => {
+        throw new Error("SecurityError");
+      },
+    });
+    const blockedHtml = renderToStaticMarkup(
+      <WorklogDataProvider value={createHttpDataAccess()}>
+        <App />
+      </WorklogDataProvider>,
+    );
+    expect(blockedHtml).toContain("Segunda a sexta, mais recentes primeiro");
   });
   it("provides all four operations with synthetic memory data and no HTTP", async () => {
     const http = vi.fn(() => {

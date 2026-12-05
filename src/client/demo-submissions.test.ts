@@ -79,6 +79,44 @@ describe("simulated submissions and durable browser receipts", () => {
     expect((await t.open().readBatch(review.id)).items.map((item) => item.selection)).toEqual(ordered);
   });
 
+  it("simulates canonical 26, 28 and 30/10/2026 batches chronologically 26->28->30 whether selected in desc or asc", async () => {
+    const canonicalDates = ["2026-10-26", "2026-10-28", "2026-10-30"];
+    for (const direction of ["desc", "asc"] as const) {
+      const t = setup();
+      const saved = await t.data.saveDays(
+        canonicalDates.map((date) => {
+          const dayNum = date.slice(8, 10);
+          return {
+            date,
+            revision: 0,
+            entries: [
+              { id: `${dayNum}-L1`, issue: "9001", minutes: 60, activity: "Desenvolvimento", comment: `${dayNum}-L1` },
+              { id: `${dayNum}-L2`, issue: "9004", minutes: 30, activity: "Revisão", comment: `${dayNum}-L2` },
+            ],
+          };
+        }),
+      );
+      const orderedDates = direction === "desc" ? [...canonicalDates].reverse() : [...canonicalDates];
+      const selections = orderedDates.flatMap((date) => {
+        const day = saved.find((d) => d.date === date)!;
+        return day.entries.map((entry) => ({ date, entryId: entry.id, revision: day.revision }));
+      });
+      const review = await t.data.prepareBatch(selections);
+      await t.data.confirmBatch(review.id);
+      expect((await finished(t.data, review.id)).state).toBe("finished");
+      expect(
+        t.state().creations.map((c) => ({ date: c.snapshot.date, entryId: c.snapshot.entryId })),
+      ).toEqual([
+        { date: "2026-10-26", entryId: "26-L1" },
+        { date: "2026-10-26", entryId: "26-L2" },
+        { date: "2026-10-28", entryId: "28-L1" },
+        { date: "2026-10-28", entryId: "28-L2" },
+        { date: "2026-10-30", entryId: "30-L1" },
+        { date: "2026-10-30", entryId: "30-L2" },
+      ]);
+    }
+  });
+
   it("preserves the stored order of historical batches after reload and history reads", async () => {
     const t = setup(), review = await t.data.prepareBatch(t.selections());
     const state = t.state();

@@ -66,4 +66,47 @@ describe("saved pending selection", () => {
     expect(editor.days[days[1].date].entries).toHaveLength(days[1].entries.length);
     expect(receipts[`${days[1].date}:${days[1].entries[0].id}`].state).toBe("confirmed");
   });
+  it("orders canonical 26, 28 and 30/10/2026 selections in desc or asc while preserving intra-day order and omitting hidden 28/10", () => {
+    const dates = ["2026-10-26", "2026-10-28", "2026-10-30"];
+    const makeDay = (date: string, prefix: string) => ({
+      date,
+      revision: 1,
+      entries: [
+        { id: `${prefix}-L1`, issue: "9001", duration: "02:00", activity: "Desenvolvimento", comment: `${prefix} linha 1` },
+        { id: `${prefix}-L2`, issue: "9004", duration: "01:30", activity: "Revisão", comment: `${prefix} linha 2` },
+      ],
+    });
+    const editor: EditorState = {
+      days: {
+        "2026-10-26": makeDay("2026-10-26", "26"),
+        "2026-10-28": makeDay("2026-10-28", "28"),
+        "2026-10-30": makeDay("2026-10-30", "30"),
+      },
+      dirtyDates: [],
+    };
+    expect(pendingEntries(dates, editor, {}, "desc")).toEqual([
+      { date: "2026-10-30", entryId: "30-L1" },
+      { date: "2026-10-30", entryId: "30-L2" },
+      { date: "2026-10-28", entryId: "28-L1" },
+      { date: "2026-10-28", entryId: "28-L2" },
+      { date: "2026-10-26", entryId: "26-L1" },
+      { date: "2026-10-26", entryId: "26-L2" },
+    ]);
+    expect(pendingEntries(dates, editor, {}, "asc")).toEqual([
+      { date: "2026-10-26", entryId: "26-L1" },
+      { date: "2026-10-26", entryId: "26-L2" },
+      { date: "2026-10-28", entryId: "28-L1" },
+      { date: "2026-10-28", entryId: "28-L2" },
+      { date: "2026-10-30", entryId: "30-L1" },
+      { date: "2026-10-30", entryId: "30-L2" },
+    ]);
+    const shownWithoutMiddle = dates.filter((date) => date !== "2026-10-28");
+    expect(pendingEntries(shownWithoutMiddle, editor, {}, "desc").map((item) => item.entryId)).toEqual([
+      "30-L1", "30-L2", "26-L1", "26-L2",
+    ]);
+    expect(pendingEntries(shownWithoutMiddle, editor, {}, "asc").map((item) => item.entryId)).toEqual([
+      "26-L1", "26-L2", "30-L1", "30-L2",
+    ]);
+    expect(dates).toEqual(["2026-10-26", "2026-10-28", "2026-10-30"]);
+  });
 });
