@@ -1,6 +1,6 @@
 # Roadmap — Worklog for Redmine
 
-Atualizado em 04/12/2026. Versão atual: **v0.15.0**, adicionando ocultação e restauração reversível de dias não trabalhados ([issue #8](https://github.com/cristianworth/worklog-for-redmine/issues/8)) sobre a base multi-provedor **Redmine** e **Businessmap (API REST v2)** ([issue #13](https://github.com/cristianworth/worklog-for-redmine/issues/13), [ADR 001](docs/adr-001-multi-provider.md)). P8 concluída; avaliação independente por visitante ([#5](https://github.com/cristianworth/worklog-for-redmine/issues/5)) e alternância visual da ordem de datas ([#15](https://github.com/cristianworth/worklog-for-redmine/issues/15)) seguem no backlog. Histórico no [changelog](CHANGELOG.md), invariantes nas [decisões](docs/project-decisions.md) e detalhes técnicos no [plano](docs/development-plan.md).
+Atualizado em 09/12/2026. Versão atual: **v0.15.0**, adicionando ocultação e restauração reversível de dias não trabalhados ([issue #8](https://github.com/cristianworth/worklog-for-redmine/issues/8)) sobre a base multi-provedor **Redmine** e **Businessmap (API REST v2)** ([issue #13](https://github.com/cristianworth/worklog-for-redmine/issues/13), [ADR 001](docs/adr-001-multi-provider.md)). A etapa técnica da P8 está concluída; a avaliação independente permanece pendente. A alternância visual da ordem de datas está no [PR #16](https://github.com/cristianworth/worklog-for-redmine/pull/16), aguardando integração. A avaliação e as demais propostas seguem no backlog abaixo. Histórico no [changelog](CHANGELOG.md), invariantes nas [decisões](docs/project-decisions.md) e detalhes técnicos no [plano](docs/development-plan.md).
 
 ## Objetivo e prioridades
 
@@ -88,7 +88,7 @@ Entregue e conferido: aviso permanente de simulação, percurso curto, rótulos 
 
 342 testes/25 arquivos, builds local/demo e auditoria do artefato aprovados; instalação limpa sem `.env`, chave ou banco conferida. CI definida para repetir os mesmos checks em pushes/PRs. Revisões, quota, corrupção, reset durante trabalho e interrupção cobertos por testes. Cristian aprovou v0.5.0, commit e push em 25/10/2026. A execução remota da CI é conferida após o push; este roadmap não equivale a um deploy.
 
-## P8 — GitHub Pages e conferência pública — concluída
+## P8 — GitHub Pages e conferência pública — etapa técnica concluída
 
 Direção: recrutadores/portfólio e endereço `github.io`, conforme conversa de 25/10/2026. Destino: **https://cristianworth.github.io/worklog-for-redmine/**. [Guia de publicação e recuperação](docs/deployment.md).
 
@@ -96,15 +96,26 @@ Direção: recrutadores/portfólio e endereço `github.io`, conforme conversa de
 2. **Publicar:** habilitar/publicar no destino autorizado; incluir o endereço no README e no atalho local. Código público e licença MIT já estão resolvidos.
 3. **Conferir como visitante:** sessão nova, recarga, restauração, tela menor e caminho direto; conferir versão e disponibilidade real do link.
 
-**Aceite:** outra pessoa experimenta a demo sem instalar Node, informar credenciais ou alcançar o backend real.
+**Aceite técnico:** demo publicada e percurso conferido sem instalar Node, informar credenciais ou alcançar o backend real. **Avaliação independente pendente:** outra pessoa experimenta a demo e fornece retorno de uso, acompanhado pela [issue #5](https://github.com/cristianworth/worklog-for-redmine/issues/5).
 
 Implementado: `build:pages`/`preview:pages`, auditoria de recursos no subdiretório e workflow que verifica todos os builds antes de enviar somente `dist-demo/`. PRs/forks não publicam no destino original; permissões de publicação ficam no job de deploy. Atalho local e link para código/documentação funcionais. README reorganizado, guias de arquitetura/uso/operação e segurança, material histórico identificado e instruções antigas consolidadas. 346 testes/26 arquivos e os três builds/auditorias aprovados; fluxo sob o caminho de produção conferido manualmente.
 
 **Conferência de 25/10/2026:** Pages ativado pelo painel em sessão autenticada, fonte GitHub Actions e HTTPS obrigatório. [Workflow aprovado com deploy](https://github.com/cristianworth/worklog-for-redmine/actions/runs/40203255383), após repetir somente o job que havia parado antes da ativação. URL pública abriu a v0.6.0 com exemplos; edição/salvamento, simulação de duas datas pelo teclado, recarga, conferência de recibo sem recriação, restauração e navegação pela marca passaram sem erros no console. Nenhum backend ou dado de uso publicado. P8 técnica concluída; avaliação independente por visitante continua como próximo retorno de uso.
 
+## Aguardando integração
+
+- [Alternância visual da ordem de datas — #15](https://github.com/cristianworth/worklog-for-redmine/issues/15): o [PR #16](https://github.com/cristianworth/worklog-for-redmine/pull/16) propõe alternar entre datas crescentes e decrescentes na interface, preservando a execução cronológica crescente dos lotes. O PR está aberto; a mudança ainda não integra a versão atual.
+
+## Backlog
+
+- [Avaliação independente da demo — #5](https://github.com/cristianworth/worklog-for-redmine/issues/5): coletar retorno de uma pessoa visitante sobre o percurso.
+- [Alternar provedor pela interface — #17](https://github.com/cristianworth/worklog-for-redmine/issues/17): estudar a troca entre Redmine e Businessmap com credenciais mantidas no backend e guardas para operações em curso.
+- [Nome neutro do produto — #18](https://github.com/cristianworth/worklog-for-redmine/issues/18): revisar título, rodapé e mensagens para os dois provedores, preservando o repositório e a URL da demo.
+- [Layout dos cartões e revisão em lote — #19](https://github.com/cristianworth/worklog-for-redmine/issues/19): melhorar a disposição das ações do dia e o alinhamento dos estados de revisão, inclusive em telas estreitas.
+
 ## Depois da primeira publicação
 
-Coletar observações reais de uso e priorizar correções que impeçam entender ou completar o percurso. A [avaliação independente por visitante — #5](https://github.com/cristianworth/worklog-for-redmine/issues/5) acompanha o roteiro e seu resultado, sem substituir retorno externo por testes técnicos. Novas funcionalidades dependem desse retorno; não adicionar login, análises de uso, domínio próprio ou backend público só para ampliar o portfólio.
+Coletar observações reais de uso e priorizar correções que impeçam entender ou completar o percurso. A [avaliação independente por visitante — #5](https://github.com/cristianworth/worklog-for-redmine/issues/5) acompanha o roteiro e seu resultado, sem substituir retorno externo por testes técnicos. Usar esse retorno para priorizar melhorias da demo; não adicionar login, análises de uso, domínio próprio ou backend público só para ampliar o portfólio.
 
 ## Limites preservados
 
