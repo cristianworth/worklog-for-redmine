@@ -7,7 +7,7 @@ import {
   type SubmissionBatch,
 } from "../shared/batches";
 import { formatDuration } from "../shared/worklogs";
-import { shortDate } from "./period";
+import { orderDates, shortDate, type DateSortOrder } from "./period";
 import { demoSubmissionLabel, submissionLabel } from "./submission-labels";
 import { useWorklogData } from "./WorklogDataProvider";
 import { BatchProgress } from "./BatchProgress";
@@ -16,12 +16,16 @@ import { formatReceiptDate } from "./ReceiptBadge";
 export function BatchReview({
   entries,
   batchId,
+  initial,
+  dateOrder = "desc",
   onClose,
   onBatch,
   providerLabel = "Redmine",
 }: {
   entries?: BatchSelection[];
   batchId?: string;
+  initial?: SubmissionBatch;
+  dateOrder?: DateSortOrder;
   onClose(): void;
   onBatch(batch: SubmissionBatch): void;
   providerLabel?: string;
@@ -29,8 +33,10 @@ export function BatchReview({
   const data = useWorklogData();
   const dialog = useRef<HTMLDialogElement>(null);
   const preparation = useRef<Promise<SubmissionBatch> | null>(null);
-  const [batch, setBatch] = useState<SubmissionBatch | null>(null);
-  const [operation, setOperation] = useState<"preparing" | "confirming" | "refreshing" | null>("preparing");
+  const [batch, setBatch] = useState<SubmissionBatch | null>(initial ?? null);
+  const [operation, setOperation] = useState<"preparing" | "confirming" | "refreshing" | null>(
+    initial ? null : "preparing",
+  );
   const busy = operation !== null;
   const [confirmBlocked, setConfirmBlocked] = useState(false);
   const [error, setError] = useState("");
@@ -48,6 +54,7 @@ export function BatchReview({
     return () => element?.close();
   }, []);
   useEffect(() => {
+    if (initial) return;
     let alive = true;
     // StrictMode remounts effects; share preparation so it cannot replace its own row reviews.
     preparation.current ??= batchId
@@ -69,7 +76,7 @@ export function BatchReview({
     return () => {
       alive = false;
     };
-  }, [data, entries, batchId, accept]);
+  }, [data, entries, batchId, initial, accept]);
   const currentId = batch?.id;
   const refresh = useCallback(async () => {
     if (!currentId) return;
@@ -133,9 +140,10 @@ export function BatchReview({
       setOperation(null);
     }
   }
-  const dates = [
-    ...new Set(batch?.items.map((item) => item.selection.date) ?? []),
-  ];
+  const dates = orderDates(
+    [...new Set(batch?.items.map((item) => item.selection.date) ?? [])],
+    dateOrder,
+  );
   const running = operation === "confirming" || batch?.state === "running";
   return (
     <dialog
