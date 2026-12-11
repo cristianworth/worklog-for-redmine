@@ -12,6 +12,10 @@ Histórico das versões. Criado em 23/10/2026 com a base anterior ao modelo regi
 - Antes de cada commit/merge, ler este arquivo e avaliar uma versão proporcional à entrega. Em 25/10/2026, Cristian delegou ao agente a decisão de versão neste projeto e pediu push automático dos commits coesos, sem nova confirmação rotineira. Commits e pushes seguem o escopo autorizado na branch de trabalho e o [processo de contribuição](CONTRIBUTING.md#issues-and-pull-requests); integração exige aprovação do diff e autorização próprias. Não incrementar a versão por commit da mesma entrega. Publicação e dados reais continuam sujeitos ao escopo autorizado.
 - Nunca incluir credenciais, planilhas privadas, bancos, backups ou dados reais nos registros, tags e arquivos distribuídos.
 
+## [0.16.1] — 2026-12-10
+
+- **Nome do produto:** usa Worklog no título da aba, no rodapé e no log de inicialização. A descrição cita Redmine e Businessmap, e a confirmação da exclusão simulada usa o nome do provedor ativo. Resolve a issue #18.
+
 ## [0.16.0] — 2026-12-05
 
 - **Ordenação visual das datas (crescente/decrescente):** adiciona o controle acessível **Ordem das datas** no painel do período para alternar entre **Decrescente** (mais recentes primeiro, padrão) e **Crescente** (mais antigas primeiro), sincronizando o editor de dias úteis, a prévia de revisão, o acompanhamento durante a execução e a reabertura de lotes em **Ver lote**, sem reescrever `batch.items` armazenados e mantendo **Envios recentes** ordenado por criação decrescente. Resolve a issue #15.
