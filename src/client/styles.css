@@ -1716,7 +1716,8 @@ main:focus {
     padding-left: 0;
   }
   .demo-control {
-    margin-left: 27px;
+    max-width: 100%;
+    padding-left: 27px;
   }
   .period-panel {
     padding: 16px;
