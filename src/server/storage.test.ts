@@ -178,3 +178,48 @@ describe("atomic period persistence", () => {
     }
   });
 });
+
+describe("provider preference persistence", () => {
+  it("returns null when no preference is saved and persists across SQLite reopenings", () => {
+    const folder = mkdtempSync(join(tmpdir(), "worklog-provider-pref-"));
+    folders.push(folder);
+    const filename = join(folder, "drafts.sqlite");
+
+    const initial = openDraftStore(filename);
+    try {
+      expect(initial.readProviderPreference()).toBeNull();
+      expect(initial.saveProviderPreference("businessmap")).toBe("businessmap");
+      expect(initial.readProviderPreference()).toBe("businessmap");
+    } finally {
+      initial.close();
+    }
+
+    const reopened = openDraftStore(filename);
+    try {
+      expect(reopened.readProviderPreference()).toBe("businessmap");
+      expect(reopened.saveProviderPreference("redmine")).toBe("redmine");
+    } finally {
+      reopened.close();
+    }
+
+    const third = openDraftStore(filename);
+    try {
+      expect(third.readProviderPreference()).toBe("redmine");
+    } finally {
+      third.close();
+    }
+  });
+
+  it("rejects invalid provider identifiers without overwriting the saved preference", () => {
+    const store = openDraftStore(":memory:");
+    try {
+      store.saveProviderPreference("businessmap");
+      for (const invalid of ["", "jira", "Redmine", "BUSINESSMAP", null, 123, {}]) {
+        expect(() => store.saveProviderPreference(invalid)).toThrow();
+      }
+      expect(store.readProviderPreference()).toBe("businessmap");
+    } finally {
+      store.close();
+    }
+  });
+});
