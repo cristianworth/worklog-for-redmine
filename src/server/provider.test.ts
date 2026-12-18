@@ -6,7 +6,10 @@ import type { Server } from "node:http";
 import { isAppropriated } from "../shared/submissions";
 import { createApp, handleErrors } from "./app";
 import { createBusinessmapClient } from "./businessmap";
-import { createProviderFromEnv } from "./provider-factory";
+import {
+  createProviderFromEnv,
+  createProviderRegistryFromEnv,
+} from "./provider-factory";
 import { createRedmineClient } from "./redmine";
 import { openDraftStore } from "./storage";
 
@@ -107,6 +110,16 @@ describe("multi-provider selection, isolation and route boundaries", () => {
         provider: "businessmap",
         providerLabel: "Businessmap",
         capabilities: { remoteDeletion: false },
+        availableProviders: [
+          {
+            id: "businessmap",
+            label: "Businessmap",
+            configured: true,
+            hasApiKey: true,
+            certificateException: false,
+            capabilities: { remoteDeletion: false },
+          },
+        ],
       });
       const check = await fetch(`${base}/api/provider/check`, { method: "POST" });
       expect(check.status).toBe(200);
@@ -666,6 +679,220 @@ describe("multi-provider selection, isolation and route boundaries", () => {
         "2026-11-23",
         "2026-11-23",
       ]);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe("dynamic provider resolution, SQLite fallback and safe metadata", () => {
+  it("uses SQLite preference when present and falls back to WORKLOG_PROVIDER or redmine", () => {
+    const dir = mkdtempSync(join(tmpdir(), "worklog-registry-"));
+    dirs.push(dir);
+    const dbFile = join(dir, "worklog.sqlite");
+
+    const env = {
+      WORKLOG_PROVIDER: "businessmap",
+      REDMINE_URL: "https://redmine.secret.test",
+      REDMINE_API_KEY: "redmine-secret-key",
+      BUSINESSMAP_URL: "https://bm.secret.test",
+      BUSINESSMAP_API_KEY: "bm-secret-key",
+    };
+
+    const first = openDraftStore(dbFile);
+    try {
+      expect(first.readProviderPreference()).toBeNull();
+      const fromEnv = createProviderRegistryFromEnv(env, {
+        preferredProvider: first.readProviderPreference(),
+      });
+      expect(fromEnv.active().id).toBe("businessmap");
+
+      const defaultFallback = createProviderRegistryFromEnv(
+        { REDMINE_URL: env.REDMINE_URL, REDMINE_API_KEY: env.REDMINE_API_KEY },
+        { preferredProvider: first.readProviderPreference() },
+      );
+      expect(defaultFallback.active().id).toBe("redmine");
+
+      first.saveProviderPreference("redmine");
+    } finally {
+      first.close();
+    }
+
+    const reopened = openDraftStore(dbFile);
+    try {
+      const fromSqlite = createProviderRegistryFromEnv(env, {
+        preferredProvider: reopened.readProviderPreference(),
+      });
+      expect(fromSqlite.active().id).toBe("redmine");
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it("exposes only non-sensitive public metadata in GET /api/provider/status", async () => {
+    const { store } = tempStore();
+    try {
+      const registry = createProviderRegistryFromEnv(
+        {
+          REDMINE_URL: "https://private-redmine.internal/path",
+          REDMINE_API_KEY: "super-secret-redmine-key",
+          REDMINE_ALLOW_INVALID_CERTIFICATE: "true",
+          BUSINESSMAP_URL: "https://private-bm.internal/path",
+          BUSINESSMAP_API_KEY: "super-secret-bm-key",
+        },
+        { preferredProvider: "businessmap" },
+      );
+      const base = await listen(createApp(store, registry));
+      const res = await fetch(`${base}/api/provider/status`);
+      expect(res.status).toBe(200);
+      const raw = await res.text();
+      expect(raw).not.toContain("private-redmine.internal");
+      expect(raw).not.toContain("private-bm.internal");
+      expect(raw).not.toContain("super-secret-redmine-key");
+      expect(raw).not.toContain("super-secret-bm-key");
+
+      const body = JSON.parse(raw);
+      expect(body).toEqual({
+        configured: true,
+        hasApiKey: true,
+        certificateException: false,
+        provider: "businessmap",
+        providerLabel: "Businessmap",
+        capabilities: { remoteDeletion: false },
+        availableProviders: [
+          {
+            id: "redmine",
+            label: "Redmine",
+            configured: true,
+            hasApiKey: true,
+            certificateException: true,
+            capabilities: { remoteDeletion: true },
+          },
+          {
+            id: "businessmap",
+            label: "Businessmap",
+            configured: true,
+            hasApiKey: true,
+            certificateException: false,
+            capabilities: { remoteDeletion: false },
+          },
+        ],
+      });
+    } finally {
+      store.close();
+    }
+  });
+
+  it("degrades safely with createMisconfiguredProvider on missing or partial .env without leaking secrets", async () => {
+    const { store } = tempStore();
+    try {
+      // 1. Completely missing .env
+      const emptyRegistry = createProviderRegistryFromEnv({});
+      const emptyBase = await listen(createApp(store, emptyRegistry));
+      const emptyStatus = await (
+        await fetch(`${emptyBase}/api/provider/status`)
+      ).json();
+      expect(emptyStatus).toEqual({
+        configured: false,
+        hasApiKey: false,
+        certificateException: false,
+        provider: "redmine",
+        providerLabel: "Redmine",
+        capabilities: { remoteDeletion: true },
+        availableProviders: [
+          {
+            id: "redmine",
+            label: "Redmine",
+            configured: false,
+            hasApiKey: false,
+            certificateException: false,
+            capabilities: { remoteDeletion: true },
+          },
+          {
+            id: "businessmap",
+            label: "Businessmap",
+            configured: false,
+            hasApiKey: false,
+            certificateException: false,
+            capabilities: { remoteDeletion: false },
+          },
+        ],
+      });
+
+      // Local drafts remain accessible when .env is missing.
+      const daysRes = await fetch(
+        `${emptyBase}/api/days?from=2026-10-19&to=2026-10-23`,
+      );
+      expect(daysRes.status).toBe(200);
+
+      // 2. Partial/invalid .env with secrets and certificate exception
+      const onError = vi.fn();
+      const partialRegistry = createProviderRegistryFromEnv(
+        {
+          WORKLOG_PROVIDER: "redmine",
+          REDMINE_API_KEY: "secret-api-token-123",
+          REDMINE_ALLOW_INVALID_CERTIFICATE: "true",
+          BUSINESSMAP_URL: "http://insecure.internal.test/private",
+          BUSINESSMAP_API_KEY: "bm-secret-token-456",
+        },
+        { onConfigError: onError },
+      );
+      expect(onError).toHaveBeenCalledTimes(2);
+      const partialBase = await listen(createApp(store, partialRegistry));
+      const statusRes = await fetch(`${partialBase}/api/provider/status`);
+      expect(statusRes.status).toBe(200);
+      const statusRaw = await statusRes.text();
+      expect(statusRaw).not.toContain("secret-api-token-123");
+      expect(statusRaw).not.toContain("bm-secret-token-456");
+      expect(statusRaw).not.toContain("insecure.internal.test");
+      expect(JSON.parse(statusRaw)).toEqual({
+        configured: false,
+        hasApiKey: false,
+        certificateException: false,
+        provider: "redmine",
+        providerLabel: "Redmine",
+        capabilities: { remoteDeletion: true },
+        availableProviders: [
+          {
+            id: "redmine",
+            label: "Redmine",
+            configured: false,
+            hasApiKey: false,
+            certificateException: false,
+            capabilities: { remoteDeletion: true },
+          },
+          {
+            id: "businessmap",
+            label: "Businessmap",
+            configured: false,
+            hasApiKey: false,
+            certificateException: false,
+            capabilities: { remoteDeletion: false },
+          },
+        ],
+      });
+
+      const checkRes = await fetch(`${partialBase}/api/provider/check`, {
+        method: "POST",
+      });
+      expect(checkRes.status).toBe(503);
+      const checkRaw = await checkRes.text();
+      expect(checkRaw).not.toContain("secret-api-token-123");
+      expect(checkRaw).not.toContain("bm-secret-token-456");
+      expect(checkRaw).not.toContain("insecure.internal.test");
+      expect(JSON.parse(checkRaw).code).toBe("configuration");
+
+      // 3. Invalid WORKLOG_PROVIDER without SQLite preference
+      const invalidFallbackOnError = vi.fn();
+      const invalidFallbackRegistry = createProviderRegistryFromEnv(
+        { WORKLOG_PROVIDER: "unknown-provider" },
+        { onConfigError: invalidFallbackOnError },
+      );
+      expect(invalidFallbackOnError).toHaveBeenCalledTimes(1);
+      expect(invalidFallbackRegistry.active().status().configured).toBe(false);
+      await expect(invalidFallbackRegistry.active().check()).rejects.toThrow(
+        /WORKLOG_PROVIDER/,
+      );
     } finally {
       store.close();
     }

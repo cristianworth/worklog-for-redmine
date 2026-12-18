@@ -7,15 +7,11 @@ import express from "express";
 import { createApp, handleErrors } from "./app";
 import { openDraftStore } from "./storage";
 import { applicationIdentity } from "./runtime-info.mjs";
-import { createProviderFromEnv } from "./provider-factory";
+import { createProviderRegistryFromEnv } from "./provider-factory";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const envPath = join(root, ".env");
 if (existsSync(envPath)) process.loadEnvFile(envPath);
-// Invalid connection settings must not prevent access to local drafts.
-const provider = createProviderFromEnv(process.env, undefined, (error) => {
-  console.error(error.message);
-});
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error("PORT deve ser uma porta válida.");
@@ -29,7 +25,14 @@ await store.migrateActivities(
     `before-global-activities-${new Date().toISOString().replace(/[:.]/g, "-")}.sqlite`,
   ),
 );
-const app = createApp(store, provider, {
+// Invalid connection settings must not prevent access to local drafts.
+const providerRegistry = createProviderRegistryFromEnv(process.env, {
+  preferredProvider: store.readProviderPreference(),
+  onConfigError: (error) => {
+    console.error(error.message);
+  },
+});
+const app = createApp(store, providerRegistry, {
   instanceId: applicationIdentity(root),
   version: JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version,
   shutdownToken: process.env.WORKLOG_LAUNCHER_TOKEN,
