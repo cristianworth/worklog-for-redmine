@@ -221,6 +221,13 @@ export function openDraftStore(filename: string) {
       .all(from, to)
       .map((row) => decodeSubmission(row)!);
   }
+  function hasSendingSubmission(): boolean {
+    return Boolean(
+      db
+        .prepare("SELECT 1 FROM submission_records WHERE state = 'sending' LIMIT 1")
+        .get(),
+    );
+  }
   function assertSnapshot(record: SubmissionRecord) {
     const day = read(record.snapshot.date),
       s = record.snapshot;
@@ -750,6 +757,7 @@ export function openDraftStore(filename: string) {
     submission,
     submissionForEntry,
     submissions,
+    hasSendingSubmission,
     putReview,
     beginSubmission,
     finishSubmission,

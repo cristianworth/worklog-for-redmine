@@ -1,10 +1,21 @@
 import { ProviderError, type TimeTrackingProvider } from "./provider";
 
-// Each instance belongs to one configured client. Nothing is persisted or shared across accounts.
-export function createIssueLookup(provider: Pick<TimeTrackingProvider, "issue">) {
+// Each instance belongs to one configured client or dynamic registry. Nothing is persisted or shared across accounts.
+export function createIssueLookup(
+  providerOrGet:
+    | Pick<TimeTrackingProvider, "issue">
+    | (() => Pick<TimeTrackingProvider, "issue">),
+) {
   type Issue = Awaited<ReturnType<TimeTrackingProvider["issue"]>>;
   const cache = new Map<string, { expiresAt: number; result: Promise<Issue> }>();
-  return function lookup(code: string, refresh = false): Promise<Issue> {
+  const resolveProvider =
+    typeof providerOrGet === "function" ? providerOrGet : () => providerOrGet;
+
+  function lookup(
+    code: string,
+    refresh = false,
+    provider: Pick<TimeTrackingProvider, "issue"> = resolveProvider(),
+  ): Promise<Issue> {
     if (!/^[1-9]\d*$/.test(code) || !Number.isSafeInteger(Number(code)))
       return Promise.reject(
         new ProviderError(
@@ -36,5 +47,11 @@ export function createIssueLookup(provider: Pick<TimeTrackingProvider, "issue">)
     cache.set(code, value);
     if (cache.size > 500) cache.delete(cache.keys().next().value!);
     return value.result;
+  }
+
+  lookup.clear = () => {
+    cache.clear();
   };
+
+  return lookup;
 }

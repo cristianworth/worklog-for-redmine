@@ -3,27 +3,37 @@ import type { TimeTrackingProvider } from "./provider";
 import { ConflictError, type openDraftStore } from "./storage";
 import { SubmissionError } from "./submissions";
 
-export function createDeletionService(store: ReturnType<typeof openDraftStore>, provider: TimeTrackingProvider) {
-  const providerLabel = provider.label;
+export function createDeletionService(
+  store: ReturnType<typeof openDraftStore>,
+  providerOrGet: TimeTrackingProvider | (() => TimeTrackingProvider),
+) {
+  const resolveProvider =
+    typeof providerOrGet === "function" ? providerOrGet : () => providerOrGet;
   const active = new Set<string>();
   function get(id: string) {
     const record = store.submission(id);
     if (!record) throw new SubmissionError("Recibo não encontrado.", 404);
     return record;
   }
-  function assertProviderMatch(record: SubmissionRecord) {
+  function assertProviderMatch(
+    record: SubmissionRecord,
+    provider: TimeTrackingProvider,
+  ) {
     if ((record.snapshot.provider ?? "redmine") !== provider.id)
       throw new ConflictError("A conta ou instância mudou. Use a configuração original para conferir ou excluir.");
   }
-  function assertSupported() {
+  function assertSupported(provider: TimeTrackingProvider) {
     if (!provider.capabilities.remoteDeletion)
       throw new SubmissionError(
-        `A exclusão remota de lançamentos não está habilitada para ${providerLabel}. Remova manualmente no ${providerLabel} se necessário.`,
+        `A exclusão remota de lançamentos não está habilitada para ${provider.label}. Remova manualmente no ${provider.label} se necessário.`,
         400,
       );
   }
-  async function account(record: SubmissionRecord) {
-    assertProviderMatch(record);
+  async function account(
+    record: SubmissionRecord,
+    provider: TimeTrackingProvider,
+  ) {
+    assertProviderMatch(record, provider);
     const current = await provider.account();
     if (
       current.scope !== record.snapshot.scope ||
@@ -32,9 +42,11 @@ export function createDeletionService(store: ReturnType<typeof openDraftStore>, 
       throw new ConflictError("A conta ou instância mudou. Use a configuração original para conferir ou excluir.");
   }
   async function remove(id: string, revision: number) {
+    const provider = resolveProvider();
+    const providerLabel = provider.label;
     const previous = get(id);
-    assertProviderMatch(previous);
-    assertSupported();
+    assertProviderMatch(previous, provider);
+    assertSupported(provider);
     if (previous.state === "deleted") return previous;
     if (active.has(id) || !canDeleteSubmission(previous))
       throw new ConflictError("A exclusão exige conferência. Nenhuma exclusão será repetida automaticamente.");
@@ -42,7 +54,7 @@ export function createDeletionService(store: ReturnType<typeof openDraftStore>, 
     active.add(id);
     try {
       try {
-        await account(record);
+        await account(record, provider);
         const check = await provider.inspectTimeEntry(record.remoteId!, record.snapshot);
         if (check.result !== "matched")
           throw new ConflictError(`O lançamento não está disponível ou diverge do recibo. Confira no ${providerLabel}; a linha permanece protegida.`);
@@ -62,14 +74,16 @@ export function createDeletionService(store: ReturnType<typeof openDraftStore>, 
     } finally { active.delete(id); }
   }
   async function recover(id: string) {
+    const provider = resolveProvider();
+    const providerLabel = provider.label;
     const record = get(id);
-    assertProviderMatch(record);
-    assertSupported();
+    assertProviderMatch(record, provider);
+    assertSupported(provider);
     if (record.state === "deleted") return record;
     if (!record.deletion) throw new ConflictError("Nenhuma exclusão foi iniciada para este recibo.");
     if (active.has(id) || (record.deletion.state === "deleting" && Date.now() - Date.parse(record.deletion.updatedAt) < 60000))
       throw new ConflictError("Aguarde um minuto antes de conferir a exclusão iniciada.");
-    await account(record);
+    await account(record, provider);
     if (record.deletion.state === "remote_deleted") return store.finishDeletion(id);
     let matched = false;
     try { matched = (await provider.inspectTimeEntry(record.remoteId!, record.snapshot)).result === "matched"; }

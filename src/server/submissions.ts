@@ -20,9 +20,10 @@ export class SubmissionError extends Error {
 }
 export function createSubmissionService(
   store: ReturnType<typeof openDraftStore>,
-  provider: TimeTrackingProvider,
+  providerOrGet: TimeTrackingProvider | (() => TimeTrackingProvider),
 ) {
-  const providerLabel = provider.label;
+  const resolveProvider =
+    typeof providerOrGet === "function" ? providerOrGet : () => providerOrGet;
   async function context(
     date: string,
     entryId: string,
@@ -30,8 +31,10 @@ export function createSubmissionService(
     reader: Pick<
       TimeTrackingProvider,
       "account" | "issue" | "availableActivities"
-    > = provider,
+    >,
+    provider: TimeTrackingProvider,
   ) {
+    const providerLabel = provider.label;
     if (
       !isWorkDate(date) ||
       !entryId ||
@@ -90,7 +93,9 @@ export function createSubmissionService(
       throw new SubmissionError(providerValidationError);
     return snapshot;
   }
-  function createReader(): Pick<
+  function createReader(
+    provider: TimeTrackingProvider = resolveProvider(),
+  ): Pick<
     TimeTrackingProvider,
     "account" | "issue" | "availableActivities"
   > {
@@ -118,14 +123,22 @@ export function createSubmissionService(
     date: string,
     entryId: string,
     revision: number,
-    reader: Pick<
+    reader?: Pick<
       TimeTrackingProvider,
       "account" | "issue" | "availableActivities"
-    > = provider,
+    >,
+    provider: TimeTrackingProvider = resolveProvider(),
   ): Promise<SubmissionRecord> {
+    const providerLabel = provider.label;
     const previous = store.submissionForEntry(date, entryId);
     if (previous && isSubmissionLocked(previous.state)) return previous;
-    const snapshot = await context(date, entryId, revision, reader);
+    const snapshot = await context(
+      date,
+      entryId,
+      revision,
+      reader ?? provider,
+      provider,
+    );
     const existing = await provider.existingTimeEntries(snapshot);
     const fingerprint = submissionFingerprint(snapshot);
     const now = new Date().toISOString();
@@ -167,9 +180,13 @@ export function createSubmissionService(
         "O contexto remoto mudou após a revisão. Prepare uma nova revisão.",
       );
   }
-  async function preflight(ids: string[]): Promise<Map<string, string>> {
+  async function preflight(
+    ids: string[],
+    provider: TimeTrackingProvider = resolveProvider(),
+  ): Promise<Map<string, string>> {
+    const providerLabel = provider.label;
     // Fresh reads for this confirmation only; the editor's lookup cache cannot authorize a send.
-    const reader = createReader();
+    const reader = createReader(provider);
     const errors = new Map<string, string>();
     for (const id of ids) {
       try {
@@ -183,6 +200,7 @@ export function createSubmissionService(
           record.snapshot.entryId,
           record.snapshot.dayRevision,
           reader,
+          provider,
         );
         assertContext(record, fresh);
         store.assertSnapshot(record);
@@ -216,13 +234,19 @@ export function createSubmissionService(
     }
     return errors;
   }
-  async function send(id: string): Promise<SubmissionRecord> {
+  async function send(
+    id: string,
+    provider: TimeTrackingProvider = resolveProvider(),
+  ): Promise<SubmissionRecord> {
+    const providerLabel = provider.label;
     const record = store.beginSubmission(id);
     try {
       const fresh = await context(
         record.snapshot.date,
         record.snapshot.entryId,
         record.snapshot.dayRevision,
+        provider,
+        provider,
       );
       assertContext(record, fresh);
       const existing = await provider.existingTimeEntries(fresh);
@@ -259,7 +283,11 @@ export function createSubmissionService(
     }
     return store.finishSubmission(id, result);
   }
-  async function reconcile(id: string): Promise<SubmissionRecord> {
+  async function reconcile(
+    id: string,
+    provider: TimeTrackingProvider = resolveProvider(),
+  ): Promise<SubmissionRecord> {
+    const providerLabel = provider.label;
     const record = store.submission(id);
     if (!record) throw new SubmissionError("Envio não encontrado.", 404);
     if (record.deletion) return record;
@@ -302,11 +330,15 @@ export function createSubmissionService(
         `A consulta não confirmou um único lançamento correspondente. Confira manualmente no ${providerLabel}. O reenvio continua bloqueado.`,
     });
   }
-  async function verify(id: string): Promise<SubmissionRecord> {
+  async function verify(
+    id: string,
+    provider: TimeTrackingProvider = resolveProvider(),
+  ): Promise<SubmissionRecord> {
     const record = store.submission(id);
     if (!record) throw new SubmissionError("Envio não encontrado.", 404);
     if (record.deletion) return record;
-    if (!["confirmed", "existing"].includes(record.state)) return reconcile(id);
+    if (!["confirmed", "existing"].includes(record.state))
+      return reconcile(id, provider);
     const account = await provider.account();
     if (
       account.scope !== record.snapshot.scope ||
@@ -333,5 +365,13 @@ export function createSubmissionService(
       });
     }
   }
-  return { createReader, prepare, preflight, send, reconcile, verify };
+  return {
+    activeProvider: resolveProvider,
+    createReader,
+    prepare,
+    preflight,
+    send,
+    reconcile,
+    verify,
+  };
 }
