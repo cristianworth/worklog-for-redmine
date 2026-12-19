@@ -1,3 +1,4 @@
+import { isProviderId } from "../shared/submissions";
 import { validateDayTemplate } from "../shared/day-template";
 import { createIssueLookup } from "./issue-lookup";
 import { createBatchService } from "./batches";
@@ -35,6 +36,14 @@ function toProviderRegistry(
   return {
     active: () => input,
     availableProviders: () => [toPublicProviderMetadata(input)],
+    switchTo: (id) => {
+      if (id === input.id) return input;
+      throw new ProviderError(
+        "configuration",
+        `Provedor ${id} não está disponível neste ambiente.`,
+        409,
+      );
+    },
   };
 }
 
@@ -45,10 +54,9 @@ export function createApp(
 ) {
   const app = express();
   const registry = toProviderRegistry(providerOrRegistry);
-  const provider = registry.active();
-  const issueLookup = createIssueLookup(provider);
-  const submissionService = createSubmissionService(store, provider);
-  const deletionService = createDeletionService(store, provider);
+  const issueLookup = createIssueLookup(() => registry.active());
+  const submissionService = createSubmissionService(store, () => registry.active());
+  const deletionService = createDeletionService(store, () => registry.active());
   const batchService = createBatchService(store, submissionService);
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -76,8 +84,13 @@ export function createApp(
     });
   });
   let activeWrites = 0;
+  let activeRemoteOps = 0;
   app.use((req, res, next) => {
-    if (!["GET", "HEAD"].includes(req.method) && req.path !== "/api/launcher/shutdown") {
+    if (
+      !["GET", "HEAD"].includes(req.method) &&
+      req.path !== "/api/launcher/shutdown" &&
+      req.path !== "/api/provider"
+    ) {
       activeWrites++;
       res.once("close", () => { activeWrites--; });
     }
@@ -112,28 +125,84 @@ export function createApp(
     next();
   });
   app.get("/api/provider/status", (_req, res) => res.json(providerStatus()));
-  app.post("/api/provider/check", async (_req, res) => {
-    res.json(await provider.check());
-  });
-  app.get("/api/provider/issues/:id", async (req, res) => {
-    res.json(await issueLookup(req.params.id, req.query.refresh === "1"));
-  });
-  app.use("/api/redmine", (_req, res, next) => {
-    res.set("Cache-Control", "no-store");
-    if (provider.id !== "redmine") {
-      res.status(409).json({
-        error: `O provedor ativo é ${provider.label}, não Redmine. Use as rotas /api/provider.`,
+  app.put("/api/provider", (req, res) => {
+    const nextProviderId = req.body?.provider;
+    if (!isProviderId(nextProviderId)) {
+      res.status(400).json({
+        error: "Informe um provedor válido (redmine ou businessmap).",
       });
       return;
     }
+    if (
+      activeWrites > 0 ||
+      activeRemoteOps > 0 ||
+      batchService.isRunning() ||
+      store.hasSendingSubmission()
+    ) {
+      res.status(409).json({
+        error:
+          "Há um envio, gravação ou operação remota em andamento. Aguarde a conclusão antes de trocar o provedor.",
+      });
+      return;
+    }
+    registry.switchTo?.(nextProviderId);
+    store.saveProviderPreference(nextProviderId);
+    issueLookup.clear();
+    res.json(providerStatus());
+  });
+  app.post("/api/provider/check", async (_req, res) => {
+    const current = registry.active();
+    activeRemoteOps++;
+    try {
+      res.json(await current.check());
+    } finally {
+      activeRemoteOps--;
+    }
+  });
+  app.get("/api/provider/issues/:id", async (req, res) => {
+    activeRemoteOps++;
+    try {
+      res.json(await issueLookup(req.params.id, req.query.refresh === "1"));
+    } finally {
+      activeRemoteOps--;
+    }
+  });
+  app.use("/api/redmine", (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    const current = registry.active();
+    if (current.id !== "redmine") {
+      res.status(409).json({
+        error: `O provedor ativo é ${current.label}, não Redmine. Use as rotas /api/provider.`,
+      });
+      return;
+    }
+    res.locals.provider = current;
     next();
   });
-  app.get("/api/redmine/status", (_req, res) => res.json(provider.status()));
+  app.get("/api/redmine/status", (_req, res) => {
+    const current =
+      (res.locals.provider as TimeTrackingProvider | undefined) ?? registry.active();
+    res.json(current.status());
+  });
   app.post("/api/redmine/check", async (_req, res) => {
-    res.json(await provider.check());
+    const current =
+      (res.locals.provider as TimeTrackingProvider | undefined) ?? registry.active();
+    activeRemoteOps++;
+    try {
+      res.json(await current.check());
+    } finally {
+      activeRemoteOps--;
+    }
   });
   app.get("/api/redmine/issues/:id", async (req, res) => {
-    res.json(await issueLookup(req.params.id, req.query.refresh === "1"));
+    const current =
+      (res.locals.provider as TimeTrackingProvider | undefined) ?? registry.active();
+    activeRemoteOps++;
+    try {
+      res.json(await issueLookup(req.params.id, req.query.refresh === "1", current));
+    } finally {
+      activeRemoteOps--;
+    }
   });
 
   app.get("/api/submission-batches", (req, res) => {
@@ -204,8 +273,9 @@ export function createApp(
       .json(await submissionService.verify(req.params.id)),
   );
   app.post("/api/submissions/:id/delete", async (req, res) => {
+    const current = registry.active();
     if (req.body?.confirmed !== true || !Number.isSafeInteger(req.body?.revision) || req.body.revision < 1)
-      throw new SubmissionError(`Confirme explicitamente a exclusão no ${provider.label} e no Worklog, com a revisão salva do dia.`);
+      throw new SubmissionError(`Confirme explicitamente a exclusão no ${current.label} e no Worklog, com a revisão salva do dia.`);
     res.set("Cache-Control", "no-store").json(await deletionService.remove(req.params.id, req.body.revision));
   });
   app.post("/api/submissions/:id/recover-deletion", async (req, res) =>
@@ -232,9 +302,10 @@ export function createApp(
 
   app.get("/api/activities", (_req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json(store.readActivities(provider.id));
+    res.json(store.readActivities(registry.active().id));
   });
   app.put("/api/activities", (req, res) => {
+    const providerId = registry.active().id;
     let catalog;
     try {
       catalog = validateActivityCatalog(req.body);
@@ -245,7 +316,7 @@ export function createApp(
       return;
     }
     try {
-      res.json(store.saveActivities(catalog, provider.id));
+      res.json(store.saveActivities(catalog, providerId));
     } catch (error) {
       if (!(error instanceof ConflictError)) throw error;
       res.status(409).json({ error: error.message });
