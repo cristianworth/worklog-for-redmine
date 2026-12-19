@@ -178,6 +178,34 @@ describe("local HTTP data access", () => {
       setup(response({ days: [{ ...days[0], revision: -1 }] })).data.saveDays(days),
     ).rejects.toThrow("Data ou formato do dia inválido");
   });
+
+  it("switches provider via PUT /api/provider and preserves 409 conflicts", async () => {
+    const updated = {
+      configured: true,
+      hasApiKey: true,
+      certificateException: false,
+      provider: "businessmap" as const,
+      providerLabel: "Businessmap",
+      capabilities: { remoteDeletion: false },
+      availableProviders: [],
+    };
+    const { request, data } = setup(response(updated));
+    expect(await data.switchProvider?.("businessmap")).toEqual(updated);
+    expect(request).toHaveBeenCalledExactlyOnceWith("/api/provider", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: "businessmap" }),
+    });
+
+    const conflict = setup(
+      response({ error: "Há um envio em andamento." }, 409),
+    );
+    await expect(conflict.data.switchProvider?.("redmine")).rejects.toMatchObject({
+      status: 409,
+      message: "Há um envio em andamento.",
+    });
+    expect(conflict.request).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("HTTP adapter against the local contract", () => {

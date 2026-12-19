@@ -79,6 +79,9 @@ export function DaySection({
   const [lookupRequests, setLookupRequests] = useState<
     Record<string, { code: string }>
   >({});
+  useEffect(() => {
+    setLookupRequests({});
+  }, [activeProvider]);
   const [touched, setTouched] = useState<Record<string, Partial<Record<RequiredEntryField, boolean>>>>({});
   function touch(entryId: string, field: RequiredEntryField) {
     setTouched((current) => ({ ...current, [entryId]: { ...current[entryId], [field]: true } }));
@@ -423,6 +426,7 @@ export function DaySection({
                             )}
                           </div>
                           <IssueLookup
+                            key={activeProvider ?? "redmine"}
                             automaticRequest={lookupRequests[entry.id]}
                             issue={entry.issue}
                             label={label}

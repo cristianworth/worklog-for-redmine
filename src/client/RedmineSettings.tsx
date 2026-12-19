@@ -1,25 +1,37 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, PlugZap, X } from "lucide-react";
 import { useWorklogData } from "./WorklogDataProvider";
 import type { ConnectionStatus } from "./data-access";
+import type { ProviderId } from "../shared/submissions";
 
 export function RedmineSettings({
   onClose,
   initialStatus = null,
+  onStatusChange,
+  switchBlockedReason = null,
+  hasUnsavedCatalog = false,
 }: {
   onClose(): void;
   initialStatus?: ConnectionStatus | null;
+  onStatusChange?(status: ConnectionStatus): void;
+  switchBlockedReason?: string | null;
+  hasUnsavedCatalog?: boolean;
 }) {
   const data = useWorklogData();
   const [status, setStatus] = useState<ConnectionStatus | null>(initialStatus);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
   useEffect(() => {
     const controller = new AbortController();
     data.readConnectionStatus(controller.signal)
       .then((loaded) => {
-        if (!controller.signal.aborted) setStatus(loaded);
+        if (!controller.signal.aborted) {
+          setStatus(loaded);
+          onStatusChangeRef.current?.(loaded);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted)
@@ -51,6 +63,38 @@ export function RedmineSettings({
   const providerId = status?.provider ?? "redmine";
   const providerLabel = status?.providerLabel ?? (providerId === "businessmap" ? "Businessmap" : "Redmine");
   const isBusinessmap = providerId === "businessmap";
+  const effectiveBlockReason =
+    switchBlockedReason ||
+    (hasUnsavedCatalog
+      ? "Salve ou descarte as alterações no catálogo de atividades antes de trocar de provedor."
+      : null);
+  async function selectProvider(nextProvider: ProviderId) {
+    if (
+      data.mode !== "local" ||
+      !data.switchProvider ||
+      busy ||
+      nextProvider === providerId ||
+      effectiveBlockReason
+    )
+      return;
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      const updated = await data.switchProvider(nextProvider);
+      setStatus(updated);
+      onStatusChangeRef.current?.(updated);
+      setMessage(
+        `Provedor ativo alterado para ${updated.providerLabel ?? (nextProvider === "businessmap" ? "Businessmap" : "Redmine")}.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Não foi possível trocar o provedor.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <section className="settings-panel" aria-labelledby="settings-title">
       <div className="settings-heading">
@@ -65,6 +109,45 @@ export function RedmineSettings({
         </button>
       </div>
       {data.mode === "demo" ? <p>Simulação isolada, sem endereço, chave ou conexão com o Redmine.</p> : <>
+      {status?.availableProviders?.length ? (
+        <fieldset className="provider-selector">
+          <legend>Provedor ativo</legend>
+          <div className="provider-options" role="radiogroup" aria-label="Provedor ativo">
+            {status.availableProviders.map((option) => {
+              const isActive = option.id === providerId;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isActive}
+                  className={isActive ? "provider-option is-active" : "provider-option"}
+                  disabled={busy || Boolean(effectiveBlockReason) || !data.switchProvider}
+                  onClick={() => void selectProvider(option.id)}
+                >
+                  <span className="provider-option-label">{option.label}</span>
+                  <small
+                    className={
+                      option.configured
+                        ? "provider-option-status"
+                        : "provider-option-status is-incomplete"
+                    }
+                  >
+                    {option.configured
+                      ? "Configurado no .env"
+                      : "Configuração incompleta no .env"}
+                  </small>
+                </button>
+              );
+            })}
+          </div>
+          {effectiveBlockReason && (
+            <p className="provider-block-notice" role="status">
+              {effectiveBlockReason}
+            </p>
+          )}
+        </fieldset>
+      ) : null}
       <p>
         Conexão para consultar {isBusinessmap ? "cards" : "tarefas"} e enviar horas após revisão e
         confirmação. Salvar rascunhos continua independente do {providerLabel}.
