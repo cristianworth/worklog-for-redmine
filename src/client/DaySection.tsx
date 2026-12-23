@@ -173,40 +173,42 @@ export function DaySection({
             <strong>{summary.balance ?? "Indisponível"}</strong>
           </div>
         </div>
-        <button
-          className="button secondary add-line"
-          onClick={add}
-          disabled={disabled}
-          aria-label={`Adicionar linha em ${description}`}
-        >
-          <Plus size={16} aria-hidden="true" />
-          Adicionar linha
-        </button>
-        <button
-          id={`hide-day-${day.date}`}
-          className="button secondary hide-day"
-          onClick={onHide}
-          disabled={appDisabled}
-          aria-label={`${hiddenDay ? "Restaurar" : "Ocultar"} dia ${description}`}
-        >
-          {hiddenDay ? "Restaurar dia" : "Ocultar dia"}
-        </button>
-        <button
-          className="icon-button day-toggle"
-          aria-expanded={!collapsed}
-          aria-controls={`day-content-${day.date}`}
-          aria-label={`${collapsed ? "Expandir" : "Recolher"} tarefas de ${description}`}
-          title={
-            collapsed ? "Expandir tarefas do dia" : "Recolher tarefas do dia"
-          }
-          onClick={() => onCollapsedChange(!collapsed)}
-        >
-          {collapsed ? (
-            <ChevronRight size={20} aria-hidden="true" />
-          ) : (
-            <ChevronDown size={20} aria-hidden="true" />
-          )}
-        </button>
+        <div className="day-heading-actions">
+          <button
+            className="button secondary add-line"
+            onClick={add}
+            disabled={disabled}
+            aria-label={`Adicionar linha em ${description}`}
+          >
+            <Plus size={16} aria-hidden="true" />
+            Adicionar linha
+          </button>
+          <button
+            id={`hide-day-${day.date}`}
+            className="button quiet hide-day"
+            onClick={onHide}
+            disabled={appDisabled}
+            aria-label={`${hiddenDay ? "Restaurar" : "Ocultar"} dia ${description}`}
+          >
+            {hiddenDay ? "Restaurar dia" : "Ocultar dia"}
+          </button>
+          <button
+            className="icon-button day-toggle"
+            aria-expanded={!collapsed}
+            aria-controls={`day-content-${day.date}`}
+            aria-label={`${collapsed ? "Expandir" : "Recolher"} tarefas de ${description}`}
+            title={
+              collapsed ? "Expandir tarefas do dia" : "Recolher tarefas do dia"
+            }
+            onClick={() => onCollapsedChange(!collapsed)}
+          >
+            {collapsed ? (
+              <ChevronRight size={20} aria-hidden="true" />
+            ) : (
+              <ChevronDown size={20} aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </header>
       <div id={`day-content-${day.date}`} hidden={collapsed}>
         {day.entries.length > 0 ? (
