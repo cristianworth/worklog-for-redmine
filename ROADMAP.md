@@ -108,8 +108,12 @@ Implementado: `build:pages`/`preview:pages`, auditoria de recursos no subdiretó
 
 - [Avaliação independente da demo — #5](https://github.com/cristianworth/worklog-for-redmine/issues/5): coletar retorno de uma pessoa visitante sobre o percurso; há um [guia de avaliação](docs/demo-visitor-evaluation-guide.md).
 - [Alternar provedor pela interface — #17](https://github.com/cristianworth/worklog-for-redmine/issues/17): os recortes de implementação e testes foram integrados pelos PRs #27, #29, #31 e #33; a issue permanece aberta para acompanhamento.
+- [Contrato testável da troca de provedor — #26](https://github.com/cristianworth/worklog-for-redmine/issues/26): acompanhar os critérios do contrato e da matriz de testes; permanece pendente o registro da verificação manual no Worklog.exe, incluindo teclado e viewport estreito.
+- [Guardas e invalidação de cache/catálogo — #28](https://github.com/cristianworth/worklog-for-redmine/issues/28): o recorte de backend foi integrado pelo PR #29; a issue permanece aberta para acompanhamento dos critérios de aceite.
+- [Seletor, guardas da interface e modo demo — #30](https://github.com/cristianworth/worklog-for-redmine/issues/30): a interface foi integrada pelo PR #31 e testes ponta a ponta pelo #33; permanece pendente registrar a verificação manual no Worklog.exe da alternância Redmine ↔ Businessmap sem reiniciar, navegação por teclado e ausência de transbordamento em viewport estreito.
 - [Nome neutro do produto — #18](https://github.com/cristianworth/worklog-for-redmine/issues/18): entregue na v0.16.1 pelo PR #21; issue encerrada.
 - [Layout dos cartões e revisão em lote — #19](https://github.com/cristianworth/worklog-for-redmine/issues/19): alterações integradas pelo PR #22; issue encerrada.
+- [Rolagem horizontal do atalho Demo pública — #23](https://github.com/cristianworth/worklog-for-redmine/issues/23): correção para telas estreitas no modo local integrada pelo PR #24; issue encerrada.
 
 ## Depois da primeira publicação
 
