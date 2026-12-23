@@ -1,6 +1,6 @@
 # Roadmap — Worklog for Redmine
 
-Atualizado em 09/12/2026. Versão atual: **v0.15.0**, adicionando ocultação e restauração reversível de dias não trabalhados ([issue #8](https://github.com/cristianworth/worklog-for-redmine/issues/8)) sobre a base multi-provedor **Redmine** e **Businessmap (API REST v2)** ([issue #13](https://github.com/cristianworth/worklog-for-redmine/issues/13), [ADR 001](docs/adr-001-multi-provider.md)). A etapa técnica da P8 está concluída; a avaliação independente permanece pendente. A alternância visual da ordem de datas está no [PR #16](https://github.com/cristianworth/worklog-for-redmine/pull/16), aguardando integração. A avaliação e as demais propostas seguem no backlog abaixo. Histórico no [changelog](CHANGELOG.md), invariantes nas [decisões](docs/project-decisions.md) e detalhes técnicos no [plano](docs/development-plan.md).
+Atualizado em 23/12/2026. Versão atual: **v0.16.1**, com nome neutro do produto ([issue #18](https://github.com/cristianworth/worklog-for-redmine/issues/18)), sobre a alternância visual da ordem de datas com envio cronológico ([issue #15](https://github.com/cristianworth/worklog-for-redmine/issues/15)), ocultação de dias e suporte a Redmine e Businessmap. A etapa técnica da P8 está concluída; a avaliação independente por visitante ([#5](https://github.com/cristianworth/worklog-for-redmine/issues/5)) permanece pendente. Histórico no [changelog](CHANGELOG.md), invariantes nas [decisões](docs/project-decisions.md) e detalhes técnicos no [plano](docs/development-plan.md).
 
 ## Objetivo e prioridades
 
@@ -35,6 +35,8 @@ Ordem de importância: **isolamento → dados recuperáveis → fluxo completo �
 | v0.13.0 | Exclusão explícita de linhas apropriadas no Redmine e no Worklog com recibo auditável (#7) |
 | v0.14.0 | Suporte multi-provedor (Redmine e Businessmap API v2), catálogos isolados por provedor e envio cronológico de lotes (#13) |
 | v0.15.0 | Ocultar e restaurar dias não trabalhados com preservação de rascunhos, edições e recibos (#8) |
+| v0.16.0 | Alternância visual da ordem de datas (crescente/decrescente) mantendo envio cronológico (#15) |
+| v0.16.1 | Nome neutro do produto no título, rodapé e mensagens (#18) |
 
 O cadastro privado tem 15 atividades únicas, sem cópias por projeto. Os dois testes reais anteriores mantiveram o mesmo código em dois projetos, com readback e confirmação visual de Cristian. Não validaram todas as atividades/projetos; suas autorizações estão consumidas.
 
@@ -102,16 +104,12 @@ Implementado: `build:pages`/`preview:pages`, auditoria de recursos no subdiretó
 
 **Conferência de 25/10/2026:** Pages ativado pelo painel em sessão autenticada, fonte GitHub Actions e HTTPS obrigatório. [Workflow aprovado com deploy](https://github.com/cristianworth/worklog-for-redmine/actions/runs/40203255383), após repetir somente o job que havia parado antes da ativação. URL pública abriu a v0.6.0 com exemplos; edição/salvamento, simulação de duas datas pelo teclado, recarga, conferência de recibo sem recriação, restauração e navegação pela marca passaram sem erros no console. Nenhum backend ou dado de uso publicado. P8 técnica concluída; avaliação independente por visitante continua como próximo retorno de uso.
 
-## Aguardando integração
+## Backlog e acompanhamento
 
-- [Alternância visual da ordem de datas — #15](https://github.com/cristianworth/worklog-for-redmine/issues/15): o [PR #16](https://github.com/cristianworth/worklog-for-redmine/pull/16) propõe alternar entre datas crescentes e decrescentes na interface, preservando a execução cronológica crescente dos lotes. O PR está aberto; a mudança ainda não integra a versão atual.
-
-## Backlog
-
-- [Avaliação independente da demo — #5](https://github.com/cristianworth/worklog-for-redmine/issues/5): coletar retorno de uma pessoa visitante sobre o percurso.
-- [Alternar provedor pela interface — #17](https://github.com/cristianworth/worklog-for-redmine/issues/17): estudar a troca entre Redmine e Businessmap com credenciais mantidas no backend e guardas para operações em curso.
-- [Nome neutro do produto — #18](https://github.com/cristianworth/worklog-for-redmine/issues/18): revisar título, rodapé e mensagens para os dois provedores, preservando o repositório e a URL da demo.
-- [Layout dos cartões e revisão em lote — #19](https://github.com/cristianworth/worklog-for-redmine/issues/19): melhorar a disposição das ações do dia e o alinhamento dos estados de revisão, inclusive em telas estreitas.
+- [Avaliação independente da demo — #5](https://github.com/cristianworth/worklog-for-redmine/issues/5): coletar retorno de uma pessoa visitante sobre o percurso; há um [guia de avaliação](docs/demo-visitor-evaluation-guide.md).
+- [Alternar provedor pela interface — #17](https://github.com/cristianworth/worklog-for-redmine/issues/17): os recortes de implementação e testes foram integrados pelos PRs #27, #29, #31 e #33; a issue permanece aberta para acompanhamento.
+- [Nome neutro do produto — #18](https://github.com/cristianworth/worklog-for-redmine/issues/18): entregue na v0.16.1 pelo PR #21; issue encerrada.
+- [Layout dos cartões e revisão em lote — #19](https://github.com/cristianworth/worklog-for-redmine/issues/19): alterações integradas pelo PR #22; issue encerrada.
 
 ## Depois da primeira publicação
 

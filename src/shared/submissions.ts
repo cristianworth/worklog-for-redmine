@@ -1,5 +1,9 @@
 import { isWorkDate, type Draft, type DraftDay } from "./worklogs";
 export type ProviderId = "redmine" | "businessmap";
+
+export function isProviderId(value: unknown): value is ProviderId {
+  return value === "redmine" || value === "businessmap";
+}
 export type SubmissionState =
   "prepared" | "sending" | "confirmed" | "rejected" | "uncertain" | "existing" | "deleted";
 export interface SubmissionDeletion {

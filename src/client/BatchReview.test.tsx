@@ -1,0 +1,218 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { BatchReview } from "./BatchReview";
+import { WorklogDataProvider } from "./WorklogDataProvider";
+import { createDemoDataAccess } from "./demo-data-access";
+import { toEditor, type EditorState } from "./editor";
+import { pendingEntries } from "./submission-selection";
+import type { DateSortOrder } from "./period";
+import type { SubmissionBatch } from "../shared/batches";
+
+async function canonicalFixture() {
+  const data = createDemoDataAccess({
+    today: "2026-11-05",
+    simulation: { wait: async () => {} },
+  });
+  const dates = ["2026-10-26", "2026-10-28", "2026-10-30"];
+  const saved = await data.saveDays(
+    dates.map((date) => {
+      const dayNumber = date.slice(8, 10);
+      return {
+        date,
+        revision: 0,
+        entries: [
+          {
+            id: `${dayNumber}-L1`,
+            issue: "9001",
+            minutes: 90,
+            activity: "Desenvolvimento",
+            comment: `${dayNumber}/10 linha 1`,
+          },
+          {
+            id: `${dayNumber}-L2`,
+            issue: "9004",
+            minutes: 60,
+            activity: "Revisão",
+            comment: `${dayNumber}/10 linha 2`,
+          },
+        ],
+      };
+    }),
+  );
+  const editor: EditorState = {
+    days: Object.fromEntries(saved.map((day) => [day.date, toEditor(day)])),
+    dirtyDates: [],
+  };
+  const renderBatch = (batch: SubmissionBatch, dateOrder: DateSortOrder) =>
+    renderToStaticMarkup(
+      <WorklogDataProvider value={data}>
+        <BatchReview
+          initial={batch}
+          dateOrder={dateOrder}
+          onClose={() => {}}
+          onBatch={() => {}}
+        />
+      </WorklogDataProvider>,
+    );
+  const dayHeadings = (html: string) =>
+    [...html.matchAll(/aria-label="Revisão de ([^"]+)"/g)].map((m) => m[1]);
+  const commentsInHtml = (html: string) =>
+    [...html.matchAll(/<p>(\d{2}\/10 linha [12])<\/p>/g)].map((m) => m[1]);
+  return { data, dates, saved, editor, renderBatch, dayHeadings, commentsInHtml };
+}
+
+describe("batch review visual date ordering", () => {
+  it("projects prepared previews in desc or asc while preserving intra-day order and manual reverse selection", async () => {
+    const { data, dates, saved, editor, renderBatch, dayHeadings, commentsInHtml } =
+      await canonicalFixture();
+
+    for (const order of ["desc", "asc"] as const) {
+      const selected = pendingEntries(dates, editor, {}, order).map((item) => ({
+        ...item,
+        revision: editor.days[item.date].revision,
+      }));
+      const prepared = await data.prepareBatch(selected);
+      const beforeItems = structuredClone(prepared.items);
+
+      const descHtml = renderBatch(prepared, "desc");
+      expect(dayHeadings(descHtml)).toEqual([
+        "30/10/2026",
+        "28/10/2026",
+        "26/10/2026",
+      ]);
+      expect(commentsInHtml(descHtml)).toEqual([
+        "30/10 linha 1",
+        "30/10 linha 2",
+        "28/10 linha 1",
+        "28/10 linha 2",
+        "26/10 linha 1",
+        "26/10 linha 2",
+      ]);
+
+      const ascHtml = renderBatch(prepared, "asc");
+      expect(dayHeadings(ascHtml)).toEqual([
+        "26/10/2026",
+        "28/10/2026",
+        "30/10/2026",
+      ]);
+      expect(commentsInHtml(ascHtml)).toEqual([
+        "26/10 linha 1",
+        "26/10 linha 2",
+        "28/10 linha 1",
+        "28/10 linha 2",
+        "30/10 linha 1",
+        "30/10 linha 2",
+      ]);
+      expect(prepared.items).toEqual(beforeItems);
+    }
+
+    // Out-of-order manual selection with reversed intra-day selection on 28/10 ([28-L2, 28-L1])
+    const rev = saved[0].revision;
+    const manualOutOfOrder = [
+      { date: "2026-10-28", entryId: "28-L2", revision: rev },
+      { date: "2026-10-30", entryId: "30-L1", revision: rev },
+      { date: "2026-10-28", entryId: "28-L1", revision: rev },
+      { date: "2026-10-26", entryId: "26-L1", revision: rev },
+    ];
+    const manualBatch = await data.prepareBatch(manualOutOfOrder);
+    expect(commentsInHtml(renderBatch(manualBatch, "desc"))).toEqual([
+      "30/10 linha 1",
+      "28/10 linha 2",
+      "28/10 linha 1",
+      "26/10 linha 1",
+    ]);
+    expect(commentsInHtml(renderBatch(manualBatch, "asc"))).toEqual([
+      "26/10 linha 1",
+      "28/10 linha 2",
+      "28/10 linha 1",
+      "30/10 linha 1",
+    ]);
+  });
+
+  it("keeps active visual order during running progress and partial interruption while announcing real execution order", async () => {
+    const { data, dates, editor, renderBatch, dayHeadings } =
+      await canonicalFixture();
+    const singlePerDay = pendingEntries(dates, editor, {}, "desc")
+      .filter((item) => item.entryId.endsWith("-L1"))
+      .map((item) => ({ ...item, revision: editor.days[item.date].revision }));
+    const base = await data.prepareBatch(singlePerDay);
+
+    const running: SubmissionBatch = structuredClone(base);
+    running.state = "running";
+    const item26 = running.items.find((i) => i.selection.date === "2026-10-26")!;
+    const item28 = running.items.find((i) => i.selection.date === "2026-10-28")!;
+    item26.record!.state = "confirmed";
+    item28.record!.state = "sending";
+
+    const runningDesc = renderBatch(running, "desc");
+    const runningAsc = renderBatch(running, "asc");
+    expect(dayHeadings(runningDesc)).toEqual([
+      "30/10/2026",
+      "28/10/2026",
+      "26/10/2026",
+    ]);
+    expect(dayHeadings(runningAsc)).toEqual([
+      "26/10/2026",
+      "28/10/2026",
+      "30/10/2026",
+    ]);
+    expect(runningDesc).toContain("Processando 28/10/2026 · tarefa #9001");
+    expect(runningAsc).toContain("Processando 28/10/2026 · tarefa #9001");
+
+    const interrupted: SubmissionBatch = structuredClone(running);
+    interrupted.state = "interrupted";
+    interrupted.items.find((i) => i.selection.date === "2026-10-28")!.record!.state =
+      "rejected";
+    const interruptedDesc = renderBatch(interrupted, "desc");
+    const interruptedAsc = renderBatch(interrupted, "asc");
+    expect(dayHeadings(interruptedDesc)).toEqual([
+      "30/10/2026",
+      "28/10/2026",
+      "26/10/2026",
+    ]);
+    expect(dayHeadings(interruptedAsc)).toEqual([
+      "26/10/2026",
+      "28/10/2026",
+      "30/10/2026",
+    ]);
+    expect(interruptedDesc).toContain("Não enviado");
+    expect(interruptedAsc).toContain("Não enviado");
+  });
+
+  it("displays reopened historical batches under the current visual preference without mutating stored items", async () => {
+    const { data, dates, editor, renderBatch, dayHeadings } =
+      await canonicalFixture();
+    const selected = pendingEntries(dates, editor, {}, "desc").map((item) => ({
+      ...item,
+      revision: editor.days[item.date].revision,
+    }));
+    const prepared = await data.prepareBatch(selected);
+    await data.confirmBatch(prepared.id);
+    let finished = await data.readBatch(prepared.id);
+    while (finished.state === "running") {
+      finished = await data.readBatch(prepared.id);
+    }
+    const storedOrder = finished.items.map((item) => item.selection);
+
+    // Reopen historical desc-stored batch while active preference is asc
+    expect(dayHeadings(renderBatch(finished, "asc"))).toEqual([
+      "26/10/2026",
+      "28/10/2026",
+      "30/10/2026",
+    ]);
+    // Reopen an asc-ordered historical batch while active preference is desc
+    const legacyAsc: SubmissionBatch = {
+      ...structuredClone(finished),
+      items: finished.items.toReversed(),
+    };
+    expect(dayHeadings(renderBatch(legacyAsc, "desc"))).toEqual([
+      "30/10/2026",
+      "28/10/2026",
+      "26/10/2026",
+    ]);
+    // Stored batch items remain untouched
+    expect((await data.readBatch(prepared.id)).items.map((i) => i.selection)).toEqual(
+      storedOrder,
+    );
+  });
+});

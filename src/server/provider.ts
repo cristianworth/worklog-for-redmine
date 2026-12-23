@@ -12,6 +12,35 @@ export interface ProviderStatus {
   certificateException: boolean;
 }
 
+export interface PublicProviderMetadata {
+  id: ProviderId;
+  label: string;
+  configured: boolean;
+  hasApiKey: boolean;
+  certificateException: boolean;
+  capabilities: ProviderCapabilities;
+}
+
+export interface ProviderRegistry {
+  active(): TimeTrackingProvider;
+  availableProviders(): PublicProviderMetadata[];
+  switchTo?(id: ProviderId): TimeTrackingProvider;
+}
+
+export function toPublicProviderMetadata(
+  provider: TimeTrackingProvider,
+): PublicProviderMetadata {
+  const status = provider.status();
+  return {
+    id: provider.id,
+    label: provider.label,
+    configured: Boolean(status.configured),
+    hasApiKey: Boolean(status.hasApiKey),
+    certificateException: Boolean(status.certificateException),
+    capabilities: { ...provider.capabilities },
+  };
+}
+
 export interface ProviderIssue {
   id: number;
   subject: string;

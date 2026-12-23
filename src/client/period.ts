@@ -5,7 +5,31 @@ export interface PeriodPreference {
   to: string;
   endMode: "fixed" | "today";
 }
+export type DateSortOrder = "desc" | "asc";
 export const periodStorageKey = "worklog.period";
+export const dateOrderStorageKey = "worklog.dateOrder";
+
+export function restoreDateOrder(value: unknown): DateSortOrder {
+  return value === "asc" || value === "desc" ? value : "desc";
+}
+
+export function parseStoredDateOrder(raw: string | null): DateSortOrder {
+  if (raw === "asc" || raw === "desc") return raw;
+  try {
+    return restoreDateOrder(JSON.parse(raw ?? "null"));
+  } catch {
+    return "desc";
+  }
+}
+
+export function orderDates(
+  dates: readonly string[],
+  order: DateSortOrder,
+): string[] {
+  return dates.toSorted((a, b) =>
+    order === "asc" ? a.localeCompare(b) : b.localeCompare(a),
+  );
+}
 
 export function restoreHiddenDates(value: unknown): string[] {
   return Array.isArray(value)

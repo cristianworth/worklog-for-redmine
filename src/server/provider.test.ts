@@ -6,7 +6,10 @@ import type { Server } from "node:http";
 import { isAppropriated } from "../shared/submissions";
 import { createApp, handleErrors } from "./app";
 import { createBusinessmapClient } from "./businessmap";
-import { createProviderFromEnv } from "./provider-factory";
+import {
+  createProviderFromEnv,
+  createProviderRegistryFromEnv,
+} from "./provider-factory";
 import { createRedmineClient } from "./redmine";
 import { openDraftStore } from "./storage";
 
@@ -107,6 +110,16 @@ describe("multi-provider selection, isolation and route boundaries", () => {
         provider: "businessmap",
         providerLabel: "Businessmap",
         capabilities: { remoteDeletion: false },
+        availableProviders: [
+          {
+            id: "businessmap",
+            label: "Businessmap",
+            configured: true,
+            hasApiKey: true,
+            certificateException: false,
+            capabilities: { remoteDeletion: false },
+          },
+        ],
       });
       const check = await fetch(`${base}/api/provider/check`, { method: "POST" });
       expect(check.status).toBe(200);
@@ -666,6 +679,729 @@ describe("multi-provider selection, isolation and route boundaries", () => {
         "2026-11-23",
         "2026-11-23",
       ]);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe("dynamic provider resolution, SQLite fallback and safe metadata", () => {
+  it("uses SQLite preference when present and falls back to WORKLOG_PROVIDER or redmine", () => {
+    const dir = mkdtempSync(join(tmpdir(), "worklog-registry-"));
+    dirs.push(dir);
+    const dbFile = join(dir, "worklog.sqlite");
+
+    const env = {
+      WORKLOG_PROVIDER: "businessmap",
+      REDMINE_URL: "https://redmine.secret.test",
+      REDMINE_API_KEY: "redmine-secret-key",
+      BUSINESSMAP_URL: "https://bm.secret.test",
+      BUSINESSMAP_API_KEY: "bm-secret-key",
+    };
+
+    const first = openDraftStore(dbFile);
+    try {
+      expect(first.readProviderPreference()).toBeNull();
+      const fromEnv = createProviderRegistryFromEnv(env, {
+        preferredProvider: first.readProviderPreference(),
+      });
+      expect(fromEnv.active().id).toBe("businessmap");
+
+      const defaultFallback = createProviderRegistryFromEnv(
+        { REDMINE_URL: env.REDMINE_URL, REDMINE_API_KEY: env.REDMINE_API_KEY },
+        { preferredProvider: first.readProviderPreference() },
+      );
+      expect(defaultFallback.active().id).toBe("redmine");
+
+      first.saveProviderPreference("redmine");
+    } finally {
+      first.close();
+    }
+
+    const reopened = openDraftStore(dbFile);
+    try {
+      const fromSqlite = createProviderRegistryFromEnv(env, {
+        preferredProvider: reopened.readProviderPreference(),
+      });
+      expect(fromSqlite.active().id).toBe("redmine");
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it("exposes only non-sensitive public metadata in GET /api/provider/status", async () => {
+    const { store } = tempStore();
+    try {
+      const registry = createProviderRegistryFromEnv(
+        {
+          REDMINE_URL: "https://private-redmine.internal/path",
+          REDMINE_API_KEY: "super-secret-redmine-key",
+          REDMINE_ALLOW_INVALID_CERTIFICATE: "true",
+          BUSINESSMAP_URL: "https://private-bm.internal/path",
+          BUSINESSMAP_API_KEY: "super-secret-bm-key",
+        },
+        { preferredProvider: "businessmap" },
+      );
+      const base = await listen(createApp(store, registry));
+      const res = await fetch(`${base}/api/provider/status`);
+      expect(res.status).toBe(200);
+      const raw = await res.text();
+      expect(raw).not.toContain("private-redmine.internal");
+      expect(raw).not.toContain("private-bm.internal");
+      expect(raw).not.toContain("super-secret-redmine-key");
+      expect(raw).not.toContain("super-secret-bm-key");
+
+      const body = JSON.parse(raw);
+      expect(body).toEqual({
+        configured: true,
+        hasApiKey: true,
+        certificateException: false,
+        provider: "businessmap",
+        providerLabel: "Businessmap",
+        capabilities: { remoteDeletion: false },
+        availableProviders: [
+          {
+            id: "redmine",
+            label: "Redmine",
+            configured: true,
+            hasApiKey: true,
+            certificateException: true,
+            capabilities: { remoteDeletion: true },
+          },
+          {
+            id: "businessmap",
+            label: "Businessmap",
+            configured: true,
+            hasApiKey: true,
+            certificateException: false,
+            capabilities: { remoteDeletion: false },
+          },
+        ],
+      });
+    } finally {
+      store.close();
+    }
+  });
+
+  it("degrades safely with createMisconfiguredProvider on missing or partial .env without leaking secrets", async () => {
+    const { store } = tempStore();
+    try {
+      // 1. Completely missing .env
+      const emptyRegistry = createProviderRegistryFromEnv({});
+      const emptyBase = await listen(createApp(store, emptyRegistry));
+      const emptyStatus = await (
+        await fetch(`${emptyBase}/api/provider/status`)
+      ).json();
+      expect(emptyStatus).toEqual({
+        configured: false,
+        hasApiKey: false,
+        certificateException: false,
+        provider: "redmine",
+        providerLabel: "Redmine",
+        capabilities: { remoteDeletion: true },
+        availableProviders: [
+          {
+            id: "redmine",
+            label: "Redmine",
+            configured: false,
+            hasApiKey: false,
+            certificateException: false,
+            capabilities: { remoteDeletion: true },
+          },
+          {
+            id: "businessmap",
+            label: "Businessmap",
+            configured: false,
+            hasApiKey: false,
+            certificateException: false,
+            capabilities: { remoteDeletion: false },
+          },
+        ],
+      });
+
+      // Local drafts remain accessible when .env is missing.
+      const daysRes = await fetch(
+        `${emptyBase}/api/days?from=2026-10-19&to=2026-10-23`,
+      );
+      expect(daysRes.status).toBe(200);
+
+      // 2. Partial/invalid .env with secrets and certificate exception
+      const onError = vi.fn();
+      const partialRegistry = createProviderRegistryFromEnv(
+        {
+          WORKLOG_PROVIDER: "redmine",
+          REDMINE_API_KEY: "secret-api-token-123",
+          REDMINE_ALLOW_INVALID_CERTIFICATE: "true",
+          BUSINESSMAP_URL: "http://insecure.internal.test/private",
+          BUSINESSMAP_API_KEY: "bm-secret-token-456",
+        },
+        { onConfigError: onError },
+      );
+      expect(onError).toHaveBeenCalledTimes(2);
+      const partialBase = await listen(createApp(store, partialRegistry));
+      const statusRes = await fetch(`${partialBase}/api/provider/status`);
+      expect(statusRes.status).toBe(200);
+      const statusRaw = await statusRes.text();
+      expect(statusRaw).not.toContain("secret-api-token-123");
+      expect(statusRaw).not.toContain("bm-secret-token-456");
+      expect(statusRaw).not.toContain("insecure.internal.test");
+      expect(JSON.parse(statusRaw)).toEqual({
+        configured: false,
+        hasApiKey: false,
+        certificateException: false,
+        provider: "redmine",
+        providerLabel: "Redmine",
+        capabilities: { remoteDeletion: true },
+        availableProviders: [
+          {
+            id: "redmine",
+            label: "Redmine",
+            configured: false,
+            hasApiKey: false,
+            certificateException: false,
+            capabilities: { remoteDeletion: true },
+          },
+          {
+            id: "businessmap",
+            label: "Businessmap",
+            configured: false,
+            hasApiKey: false,
+            certificateException: false,
+            capabilities: { remoteDeletion: false },
+          },
+        ],
+      });
+
+      const checkRes = await fetch(`${partialBase}/api/provider/check`, {
+        method: "POST",
+      });
+      expect(checkRes.status).toBe(503);
+      const checkRaw = await checkRes.text();
+      expect(checkRaw).not.toContain("secret-api-token-123");
+      expect(checkRaw).not.toContain("bm-secret-token-456");
+      expect(checkRaw).not.toContain("insecure.internal.test");
+      expect(JSON.parse(checkRaw).code).toBe("configuration");
+
+      // 3. Invalid WORKLOG_PROVIDER without SQLite preference
+      const invalidFallbackOnError = vi.fn();
+      const invalidFallbackRegistry = createProviderRegistryFromEnv(
+        { WORKLOG_PROVIDER: "unknown-provider" },
+        { onConfigError: invalidFallbackOnError },
+      );
+      expect(invalidFallbackOnError).toHaveBeenCalledTimes(1);
+      expect(invalidFallbackRegistry.active().status().configured).toBe(false);
+      await expect(invalidFallbackRegistry.active().check()).rejects.toThrow(
+        /WORKLOG_PROVIDER/,
+      );
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe("runtime provider switch, concurrency guards and cache/catalog invalidation", () => {
+  const dualEnv = {
+    REDMINE_URL: "https://private-redmine.internal/path",
+    REDMINE_API_KEY: "super-secret-redmine-key",
+    REDMINE_ALLOW_INVALID_CERTIFICATE: "true",
+    BUSINESSMAP_URL: "https://private-bm.internal/api/v2/",
+    BUSINESSMAP_API_KEY: "super-secret-bm-key",
+  };
+
+  it("switches provider at runtime via PUT /api/provider, persists in SQLite and returns ConnectionStatus without secrets", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "worklog-switch-"));
+    dirs.push(dir);
+    const dbFile = join(dir, "worklog.sqlite");
+    const store = openDraftStore(dbFile);
+    try {
+      const registry = createProviderRegistryFromEnv(dualEnv);
+      const base = await listen(createApp(store, registry));
+
+      const initial = await (await fetch(`${base}/api/provider/status`)).json();
+      expect(initial.provider).toBe("redmine");
+
+      // Invalid provider identifier -> 400
+      for (const payload of [{}, { provider: "jira" }, { provider: 123 }]) {
+        const bad = await fetch(`${base}/api/provider`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        expect(bad.status).toBe(400);
+      }
+      expect(registry.active().id).toBe("redmine");
+      expect(store.readProviderPreference()).toBeNull();
+
+      // Valid switch to businessmap
+      const switchedRes = await fetch(`${base}/api/provider`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "businessmap" }),
+      });
+      expect(switchedRes.status).toBe(200);
+      expect(switchedRes.headers.get("cache-control")).toBe("no-store");
+      const raw = await switchedRes.text();
+      expect(raw).not.toContain("private-redmine.internal");
+      expect(raw).not.toContain("private-bm.internal");
+      expect(raw).not.toContain("super-secret-redmine-key");
+      expect(raw).not.toContain("super-secret-bm-key");
+      expect(JSON.parse(raw)).toEqual({
+        configured: true,
+        hasApiKey: true,
+        certificateException: false,
+        provider: "businessmap",
+        providerLabel: "Businessmap",
+        capabilities: { remoteDeletion: false },
+        availableProviders: [
+          {
+            id: "redmine",
+            label: "Redmine",
+            configured: true,
+            hasApiKey: true,
+            certificateException: true,
+            capabilities: { remoteDeletion: true },
+          },
+          {
+            id: "businessmap",
+            label: "Businessmap",
+            configured: true,
+            hasApiKey: true,
+            certificateException: false,
+            capabilities: { remoteDeletion: false },
+          },
+        ],
+      });
+      expect(store.readProviderPreference()).toBe("businessmap");
+    } finally {
+      store.close();
+    }
+
+    // Preference survives restart
+    const reopened = openDraftStore(dbFile);
+    try {
+      const registry = createProviderRegistryFromEnv(dualEnv, {
+        preferredProvider: reopened.readProviderPreference(),
+      });
+      expect(registry.active().id).toBe("businessmap");
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it("blocks provider switch with 409 Conflict when a submission is in sending state", async () => {
+    const { store } = tempStore();
+    try {
+      store.saveActivities(
+        { revision: 0, activities: [{ activityId: 9, name: "Desenvolvimento" }] },
+        "redmine",
+      );
+      const day = store.save({
+        date: "2026-10-20",
+        revision: 0,
+        entries: [
+          {
+            id: "row-1",
+            issue: "1001",
+            minutes: 60,
+            activity: "Desenvolvimento",
+            comment: "Teste sending",
+          },
+        ],
+      });
+      const review = store.putReview(
+        {
+          id: "rev-sending-1",
+          snapshot: {
+            date: day.date,
+            entryId: "row-1",
+            dayRevision: day.revision,
+            catalogRevision: 1,
+            issueId: 1001,
+            projectId: 10,
+            userId: 7,
+            scope: "https://example.invalid/",
+            activityId: 9,
+            activityName: "Desenvolvimento",
+            activityVerified: true,
+            minutes: 60,
+            comment: "Teste sending",
+            subject: "Tarefa 1001",
+            projectName: "Projeto",
+            statusName: "Em andamento",
+          },
+          state: "prepared",
+          remoteId: null,
+          message: "Pronto",
+          preparedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+        "fp-sending-1",
+      );
+      store.beginSubmission(review.id);
+
+      const registry = createProviderRegistryFromEnv(dualEnv);
+      const base = await listen(createApp(store, registry));
+      const res = await fetch(`${base}/api/provider`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "businessmap" }),
+      });
+      expect(res.status).toBe(409);
+      expect(registry.active().id).toBe("redmine");
+      expect(store.readProviderPreference()).toBeNull();
+    } finally {
+      store.close();
+    }
+  });
+
+  it("blocks provider switch with 409 Conflict when batchService.isRunning() is true", async () => {
+    const { store } = tempStore();
+    try {
+      store.saveActivities(
+        { revision: 0, activities: [{ activityId: 9, name: "Desenvolvimento" }] },
+        "redmine",
+      );
+      const day = store.save({
+        date: "2026-10-20",
+        revision: 0,
+        entries: [
+          {
+            id: "row-1",
+            issue: "1001",
+            minutes: 60,
+            activity: "Desenvolvimento",
+            comment: "Lote em execução",
+          },
+        ],
+      });
+
+      let releaseCreate!: () => void;
+      let createStarted!: () => void;
+      const createGate = new Promise<void>((resolve) => {
+        releaseCreate = resolve;
+      });
+      const createEntered = new Promise<void>((resolve) => {
+        createStarted = resolve;
+      });
+
+      const request = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.endsWith("/users/current.json"))
+          return Response.json({ user: { id: 7 } });
+        if (url.includes("/issues/1001.json"))
+          return Response.json({
+            issue: {
+              id: 1001,
+              subject: "Tarefa 1001",
+              project: { id: 10, name: "Projeto" },
+              status: { id: 1, name: "Em andamento" },
+            },
+          });
+        if (url.includes("/projects/10.json"))
+          return Response.json({
+            project: {
+              id: 10,
+              time_entry_activities: [{ id: 9, name: "Desenvolvimento", active: true }],
+            },
+          });
+        if (url.includes("/time_entries.json") && init?.method === "POST") {
+          createStarted();
+          await createGate;
+          return Response.json({ time_entry: { id: 501, created_on: "2026-10-20T12:00:00Z" } }, { status: 201 });
+        }
+        if (url.includes("/time_entries.json"))
+          return Response.json({ time_entries: [], total_count: 0 });
+        if (url.includes("/time_entries/501.json"))
+          return Response.json({
+            time_entry: {
+              id: 501,
+              issue: { id: 1001 },
+              project: { id: 10 },
+              user: { id: 7 },
+              activity: { id: 9 },
+              spent_on: "2026-10-20",
+              hours: 1,
+              comments: "Lote em execução",
+            },
+          });
+        return Response.json({}, { status: 404 });
+      });
+
+      const registry = createProviderRegistryFromEnv(dualEnv, {
+        injectedRequest: request,
+      });
+      const base = await listen(createApp(store, registry));
+
+      const prepared = await (
+        await fetch(`${base}/api/submission-batches/prepare`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            entries: [{ date: day.date, entryId: "row-1", revision: day.revision }],
+          }),
+        })
+      ).json();
+
+      const confirm = await fetch(
+        `${base}/api/submission-batches/${prepared.id}/confirm`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ confirmed: true }),
+        },
+      );
+      expect(confirm.status).toBe(202);
+      await createEntered;
+
+      try {
+        const blocked = await fetch(`${base}/api/provider`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: "businessmap" }),
+        });
+        expect(blocked.status).toBe(409);
+        expect(registry.active().id).toBe("redmine");
+      } finally {
+        releaseCreate();
+        await vi.waitFor(async () => {
+          const status = await (
+            await fetch(`${base}/api/submission-batches/${prepared.id}`)
+          ).json();
+          expect(status.state).toBe("finished");
+        });
+      }
+
+      const afterBatch = await fetch(`${base}/api/provider`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "businessmap" }),
+      });
+      expect(afterBatch.status).toBe(200);
+      expect(registry.active().id).toBe("businessmap");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("blocks provider switch with 409 Conflict during activeWrites or remote issue lookup", async () => {
+    const { store } = tempStore();
+    try {
+      let releaseLookup!: () => void;
+      let lookupStarted!: () => void;
+      const lookupGate = new Promise<void>((resolve) => {
+        releaseLookup = resolve;
+      });
+      const lookupEntered = new Promise<void>((resolve) => {
+        lookupStarted = resolve;
+      });
+
+      const request = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes("/issues/1001.json")) {
+          lookupStarted();
+          await lookupGate;
+          return Response.json({
+            issue: {
+              id: 1001,
+              subject: "Tarefa em voo",
+              project: { id: 10, name: "Projeto" },
+              status: { id: 1, name: "Em andamento" },
+            },
+          });
+        }
+        return Response.json({}, { status: 404 });
+      });
+
+      const registry = createProviderRegistryFromEnv(dualEnv, {
+        injectedRequest: request,
+      });
+      const app = createApp(store, registry);
+
+      let releaseWrite!: () => void;
+      let writeStarted!: () => void;
+      const writeGate = new Promise<void>((resolve) => {
+        releaseWrite = resolve;
+      });
+      const writeEntered = new Promise<void>((resolve) => {
+        writeStarted = resolve;
+      });
+      app.post("/fictional-concurrent-write", async (_req, res) => {
+        writeStarted();
+        await writeGate;
+        res.sendStatus(204);
+      });
+
+      const base = await listen(app);
+
+      // 1. Active write blocks switch
+      const writeReq = fetch(`${base}/fictional-concurrent-write`, {
+        method: "POST",
+      });
+      await writeEntered;
+      try {
+        const blockedByWrite = await fetch(`${base}/api/provider`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: "businessmap" }),
+        });
+        expect(blockedByWrite.status).toBe(409);
+        expect(registry.active().id).toBe("redmine");
+      } finally {
+        releaseWrite();
+        await writeReq;
+      }
+
+      // 2. Active remote GET lookup blocks switch
+      const lookupReq = fetch(`${base}/api/provider/issues/1001`);
+      await lookupEntered;
+      try {
+        const blockedByLookup = await fetch(`${base}/api/provider`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: "businessmap" }),
+        });
+        expect(blockedByLookup.status).toBe(409);
+        expect(registry.active().id).toBe("redmine");
+      } finally {
+        releaseLookup();
+        const lookupRes = await lookupReq;
+        expect(lookupRes.status).toBe(200);
+      }
+
+      const ok = await fetch(`${base}/api/provider`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "businessmap" }),
+      });
+      expect(ok.status).toBe(200);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("clears issue lookup cache, switches /api/activities tables and toggles /api/redmine/* dynamically", async () => {
+    const { store } = tempStore();
+    try {
+      const request = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes("/issues/1001.json"))
+          return Response.json({
+            issue: {
+              id: 1001,
+              subject: "Issue no Redmine",
+              project: { id: 10, name: "Projeto Redmine" },
+              status: { id: 1, name: "Nova" },
+            },
+          });
+        if (url.endsWith("/cards/1001"))
+          return Response.json({
+            data: {
+              card_id: 1001,
+              title: "Card no Businessmap",
+              board_id: 37,
+              section: 3,
+            },
+          });
+        if (url.endsWith("/boards/37"))
+          return Response.json({ data: { name: "Quadro Businessmap" } });
+        if (url.endsWith("/users/current.json"))
+          return Response.json({ user: { id: 7 } });
+        return Response.json({}, { status: 404 });
+      });
+
+      const registry = createProviderRegistryFromEnv(dualEnv, {
+        injectedRequest: request,
+      });
+      const base = await listen(createApp(store, registry));
+
+      // Seed Redmine activities and lookup issue 1001
+      const saveRedmineAct = await fetch(`${base}/api/activities`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revision: 0,
+          activities: [{ activityId: 9, name: "Desenvolvimento Redmine" }],
+        }),
+      });
+      expect(saveRedmineAct.status).toBe(200);
+
+      const redmineIssue = await (
+        await fetch(`${base}/api/provider/issues/1001`)
+      ).json();
+      expect(redmineIssue.subject).toBe("Issue no Redmine");
+      expect((await fetch(`${base}/api/redmine/status`)).status).toBe(200);
+
+      // Switch to Businessmap
+      const toBm = await fetch(`${base}/api/provider`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "businessmap" }),
+      });
+      expect(toBm.status).toBe(200);
+
+      // Lookup same ID 1001 must NOT return cached Redmine issue
+      const bmCard = await (
+        await fetch(`${base}/api/provider/issues/1001`)
+      ).json();
+      expect(bmCard).toEqual({
+        id: 1001,
+        subject: "Card no Businessmap",
+        status: { id: 3, name: "Em andamento" },
+        project: { id: 37, name: "Quadro Businessmap" },
+      });
+
+      // /api/activities reads/writes Businessmap catalog without touching Redmine catalog
+      const initialBmActs = await (
+        await fetch(`${base}/api/activities`)
+      ).json();
+      expect(initialBmActs).toEqual({ revision: 0, activities: [] });
+
+      const saveBmAct = await fetch(`${base}/api/activities`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revision: 0,
+          activities: [{ activityId: 2, name: "Desenvolvimento BM" }],
+        }),
+      });
+      expect(saveBmAct.status).toBe(200);
+
+      // Legacy /api/redmine/* returns 409 while Businessmap is active
+      expect((await fetch(`${base}/api/redmine/status`)).status).toBe(409);
+      expect(
+        (await fetch(`${base}/api/redmine/check`, { method: "POST" })).status,
+      ).toBe(409);
+      expect((await fetch(`${base}/api/redmine/issues/1001`)).status).toBe(409);
+
+      // Switch back to Redmine
+      const toRedmine = await fetch(`${base}/api/provider`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "redmine" }),
+      });
+      expect(toRedmine.status).toBe(200);
+
+      // /api/activities returns Redmine catalog again
+      const restoredRedmineActs = await (
+        await fetch(`${base}/api/activities`)
+      ).json();
+      expect(restoredRedmineActs).toEqual({
+        revision: 1,
+        activities: [{ activityId: 9, name: "Desenvolvimento Redmine" }],
+      });
+
+      // /api/provider/issues/1001 fetches Redmine issue again (cache was cleared)
+      const refetchedIssue = await (
+        await fetch(`${base}/api/provider/issues/1001`)
+      ).json();
+      expect(refetchedIssue.subject).toBe("Issue no Redmine");
+
+      // Legacy /api/redmine/* works again
+      expect((await fetch(`${base}/api/redmine/status`)).status).toBe(200);
+      expect(
+        (await fetch(`${base}/api/redmine/check`, { method: "POST" })).status,
+      ).toBe(200);
+      expect((await fetch(`${base}/api/redmine/issues/1001`)).status).toBe(200);
     } finally {
       store.close();
     }

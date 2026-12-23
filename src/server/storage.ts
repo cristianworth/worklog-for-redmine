@@ -2,6 +2,7 @@ import { validateDayTemplate, type DayTemplate } from "../shared/day-template";
 import { submissionFingerprint } from "./submission-identity";
 import { canConfirmBatch, type SubmissionBatch } from "../shared/batches";
 import {
+  isProviderId,
   isSubmissionLocked,
   canDeleteSubmission,
   matchesReceiptDraft,
@@ -66,6 +67,28 @@ export function openDraftStore(filename: string) {
       db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  db.exec(`CREATE TABLE IF NOT EXISTS provider_preference (
+    id INTEGER PRIMARY KEY CHECK (id = 1), provider TEXT NOT NULL
+  )`);
+  function readProviderPreference(): ProviderId | null {
+    const row = db
+      .prepare("SELECT provider FROM provider_preference WHERE id = 1")
+      .get() as { provider: string } | undefined;
+    if (!row) return null;
+    if (!isProviderId(row.provider))
+      throw new Error("Preferência de provedor salva é inválida.");
+    return row.provider;
+  }
+  function saveProviderPreference(provider: unknown): ProviderId {
+    if (!isProviderId(provider))
+      throw new Error("Provedor inválido. Use redmine ou businessmap.");
+    db.prepare(
+      `INSERT INTO provider_preference (id, provider) VALUES (1, ?)
+      ON CONFLICT(id) DO UPDATE SET provider = excluded.provider`,
+    ).run(provider);
+    return provider;
   }
 
   db.exec(`CREATE TABLE IF NOT EXISTS activity_catalog (
@@ -197,6 +220,13 @@ export function openDraftStore(filename: string) {
       )
       .all(from, to)
       .map((row) => decodeSubmission(row)!);
+  }
+  function hasSendingSubmission(): boolean {
+    return Boolean(
+      db
+        .prepare("SELECT 1 FROM submission_records WHERE state = 'sending' LIMIT 1")
+        .get(),
+    );
   }
   function assertSnapshot(record: SubmissionRecord) {
     const day = read(record.snapshot.date),
@@ -722,9 +752,12 @@ export function openDraftStore(filename: string) {
     migrateActivities,
     readDayTemplate,
     saveDayTemplate,
+    readProviderPreference,
+    saveProviderPreference,
     submission,
     submissionForEntry,
     submissions,
+    hasSendingSubmission,
     putReview,
     beginSubmission,
     finishSubmission,

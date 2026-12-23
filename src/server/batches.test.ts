@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDraftStore } from "./storage";
 import { createRedmineClient } from "./redmine";
+import { createBusinessmapClient } from "./businessmap";
 import { createSubmissionService } from "./submissions";
 import { createBatchService } from "./batches";
 import { createApp, handleErrors } from "./app";
@@ -269,6 +270,157 @@ describe("batch submission", () => {
       "Synthetic work 2", "Synthetic work 1", "Synthetic work 3", "Synthetic work 1",
     ]);
     expect(t.service.get(review.id).items.map((item) => item.selection)).toEqual(review.items.map((item) => item.selection));
+  });
+  it("executes canonical 26, 28 and 30/10/2026 batches chronologically 26->28->30 for both Redmine and Businessmap whether selected in desc or asc", async () => {
+    const canonicalDates = ["2026-10-26", "2026-10-28", "2026-10-30"];
+    for (const direction of ["desc", "asc"] as const) {
+      // 1) Simulated Redmine
+      const redmineStore = openDraftStore(":memory:");
+      try {
+        redmineStore.saveActivities({
+          revision: 0,
+          activities: [{ activityId: 101, name: "Review" }],
+        });
+        const savedDays = canonicalDates.map((date) => {
+          const dayNum = date.slice(8, 10);
+          return redmineStore.save({
+            date,
+            revision: 0,
+            entries: [
+              { id: `${dayNum}-L1`, issue: "1001", minutes: 60, comment: `${dayNum}-L1`, activity: "Review" },
+              { id: `${dayNum}-L2`, issue: "1001", minutes: 30, comment: `${dayNum}-L2`, activity: "Review" },
+            ],
+          });
+        });
+        const orderedDates = direction === "desc" ? [...canonicalDates].reverse() : [...canonicalDates];
+        const selections = orderedDates.flatMap((date) => {
+          const day = savedDays.find((d) => d.date === date)!;
+          return day.entries.map((entry) => ({ date, entryId: entry.id, revision: day.revision }));
+        });
+        const redmineCreated: { spent_on: string; comments: string }[] = [];
+        const redmineClient = createRedmineClient(
+          { baseUrl: "https://redmine.example.test/", apiKey: "synthetic-key" },
+          async (input, options) => {
+            const url = new URL(String(input));
+            if (url.pathname.endsWith("users/current.json")) return json({ user: { id: 7 } });
+            if (url.pathname.endsWith("issues/1001.json"))
+              return json({ issue: { id: 1001, subject: "Task", status: { id: 2, name: "Open" }, project: { id: 10, name: "Proj" } } });
+            if (url.pathname.endsWith("projects/10.json"))
+              return json({ project: { id: 10, time_entry_activities: [{ id: 101, name: "Review" }] } });
+            if (url.pathname.endsWith("time_entries.json") && (!options?.method || options.method === "GET"))
+              return json({ time_entries: [], total_count: 0, offset: 0, limit: 100 });
+            if (url.pathname.endsWith("time_entries.json") && options?.method === "POST") {
+              const entry = JSON.parse(String(options.body)).time_entry;
+              redmineCreated.push({ spent_on: entry.spent_on, comments: entry.comments });
+              return json({
+                time_entry: {
+                  id: 500 + redmineCreated.length,
+                  issue: { id: 1001 },
+                  project: { id: 10 },
+                  user: { id: 7 },
+                  activity: { id: 101 },
+                  hours: parseDuration(entry.hours)! / 60,
+                  comments: entry.comments,
+                  spent_on: entry.spent_on,
+                  created_on: "2026-10-30T12:00:00Z",
+                },
+              }, 201);
+            }
+            return json({}, 404);
+          },
+        );
+        const redmineBatches = createBatchService(redmineStore, createSubmissionService(redmineStore, redmineClient));
+        const prepared = await redmineBatches.prepare(selections);
+        const finished = await redmineBatches.start(prepared.id);
+        expect(finished.state).toBe("finished");
+        expect(redmineCreated).toEqual([
+          { spent_on: "2026-10-26", comments: "26-L1" },
+          { spent_on: "2026-10-26", comments: "26-L2" },
+          { spent_on: "2026-10-28", comments: "28-L1" },
+          { spent_on: "2026-10-28", comments: "28-L2" },
+          { spent_on: "2026-10-30", comments: "30-L1" },
+          { spent_on: "2026-10-30", comments: "30-L2" },
+        ]);
+      } finally {
+        redmineStore.close();
+      }
+
+      // 2) Simulated Businessmap
+      const bmStore = openDraftStore(":memory:");
+      try {
+        bmStore.saveActivities(
+          {
+            revision: 0,
+            activities: [{ activityId: 2, name: "Desenvolvimento" }],
+          },
+          "businessmap",
+        );
+        const savedDays = canonicalDates.map((date) => {
+          const dayNum = date.slice(8, 10);
+          return bmStore.save({
+            date,
+            revision: 0,
+            entries: [
+              { id: `${dayNum}-L1`, issue: "2111", minutes: 60, comment: `${dayNum}-L1`, activity: "Desenvolvimento" },
+              { id: `${dayNum}-L2`, issue: "2111", minutes: 30, comment: `${dayNum}-L2`, activity: "Desenvolvimento" },
+            ],
+          });
+        });
+        const orderedDates = direction === "desc" ? [...canonicalDates].reverse() : [...canonicalDates];
+        const selections = orderedDates.flatMap((date) => {
+          const day = savedDays.find((d) => d.date === date)!;
+          return day.entries.map((entry) => ({ date, entryId: entry.id, revision: day.revision }));
+        });
+        const bmCreated: { date: string; comment: string; time: number }[] = [];
+        const bmClient = createBusinessmapClient(
+          { baseUrl: "https://example.businessmap.test/api/v2/", apiKey: "synthetic-bm-key" },
+          async (input, options) => {
+            const url = new URL(String(input));
+            if (url.pathname.endsWith("/me")) return json({ data: { user_id: 42 } });
+            if (url.pathname.endsWith("/cards/2111"))
+              return json({ data: { card_id: 2111, title: "Card 2111", board_id: 37, section: 3 } });
+            if (url.pathname.endsWith("/boards/37"))
+              return json({ data: { board_id: 37, name: "Board 37" } });
+            if (url.pathname.endsWith("/loggedTimeCategories"))
+              return json({ data: [{ category_id: 2, label: "Desenvolvimento", is_enabled: 1 }] });
+            if (url.pathname.endsWith("/loggedTime") && (!options?.method || options.method === "GET"))
+              return json({ pagination: { all_pages: 0, current_page: 1, results_per_page: 200 }, data: [] });
+            if (url.pathname.endsWith("/loggedTime") && options?.method === "POST") {
+              const payload = JSON.parse(String(options.body));
+              bmCreated.push({ date: payload.date, comment: payload.comment, time: payload.time });
+              return json({
+                data: {
+                  logged_time_id: 800 + bmCreated.length,
+                  card_id: payload.card_id,
+                  user_id: 42,
+                  category_id: payload.category_id,
+                  date: payload.date,
+                  time: payload.time,
+                  comment: payload.comment,
+                  logged_at: "2026-10-30 12:00:00",
+                },
+              });
+            }
+            return json({}, 404);
+          },
+          { wait: async () => {} },
+        );
+        const bmBatches = createBatchService(bmStore, createSubmissionService(bmStore, bmClient));
+        const prepared = await bmBatches.prepare(selections);
+        const finished = await bmBatches.start(prepared.id);
+        expect(finished.state).toBe("finished");
+        expect(bmCreated).toEqual([
+          { date: "2026-10-26", comment: "26-L1", time: 3600 },
+          { date: "2026-10-26", comment: "26-L2", time: 1800 },
+          { date: "2026-10-28", comment: "28-L1", time: 3600 },
+          { date: "2026-10-28", comment: "28-L2", time: 1800 },
+          { date: "2026-10-30", comment: "30-L1", time: 3600 },
+          { date: "2026-10-30", comment: "30-L2", time: 1800 },
+        ]);
+      } finally {
+        bmStore.close();
+      }
+    }
   });
   it("preserves the stored order when reading a historical batch", async () => {
     const t = setup(":memory:", ["2026-10-13", "2026-10-14"]);

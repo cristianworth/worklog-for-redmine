@@ -16,7 +16,9 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowDownWideNarrow,
   ArrowRight,
+  ArrowUpNarrowWide,
   CalendarRange,
   Database,
   FlaskConical,
@@ -36,10 +38,13 @@ import {
   endDate,
   localDate,
   periodStorageKey,
-  newestFirst,
+  dateOrderStorageKey,
+  orderDates,
+  parseStoredDateOrder,
   restorePeriod,
   restoreHiddenDates,
   shortDate,
+  type DateSortOrder,
   type PeriodPreference,
 } from "./period";
 import {
@@ -54,6 +59,7 @@ import {
 } from "./editor";
 import { DaySection } from "./DaySection";
 import { RedmineSettings } from "./RedmineSettings";
+import { hasActiveSubmissionState, providerSwitchBlockReason } from "./provider-switch";
 import { ActivityCatalogEditor } from "./ActivityCatalogEditor";
 import type { ActivityCatalog } from "../shared/activities";
 import type { ConnectionStatus } from "./data-access";
@@ -87,6 +93,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   const data = useWorklogData();
   const storageKey = data.mode === "demo" ? "worklog.demo.period" : periodStorageKey;
   const hiddenStorageKey = data.mode === "demo" ? "worklog.demo.hiddenDates" : "worklog.hiddenDates";
+  const orderStorageKey = data.mode === "demo" ? "worklog.demo.dateOrder" : dateOrderStorageKey;
   const saveLocation = data.mode === "demo"
     ? data.demo?.persistent ? "neste navegador" : "nesta sessão de demonstração"
     : "neste computador";
@@ -102,6 +109,11 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     if (resetPeriod) return [];
     try { return restoreHiddenDates(JSON.parse(localStorage.getItem(hiddenStorageKey) ?? "null")); }
     catch { return []; }
+  });
+  const [dateOrder, setDateOrder] = useState<DateSortOrder>(() => {
+    if (resetPeriod) return "desc";
+    try { return parseStoredDateOrder(localStorage.getItem(orderStorageKey)); }
+    catch { return "desc"; }
   });
   const shownDates = visibleDates.filter((date) => !hiddenDates.includes(date));
   const [showHiddenDays, setShowHiddenDays] = useState(false);
@@ -188,6 +200,22 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     revision: number;
   } | null>(null);
   const [deletionReview, setDeletionReview] = useState<{ record: SubmissionRecord; revision: number } | null>(null);
+  const handleProviderStatusChange = useCallback((updated: ConnectionStatus) => {
+    setConnectionStatus((current) => {
+      const previousProvider = current?.provider;
+      const nextProvider = updated.provider;
+      if (previousProvider && nextProvider && previousProvider !== nextProvider) {
+        setCatalog(null);
+        setCatalogError("");
+        setCatalogRetry((value) => value + 1);
+        setReview(null);
+        setBatchReview(null);
+        setDeletionReview(null);
+        setSelection([]);
+      }
+      return updated;
+    });
+  }, []);
   const [removedDate, setRemovedDate] = useState<string | null>(null);
   useEffect(() => {
     if (!removedDate) return;
@@ -210,7 +238,9 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   );
   const receiveBatch = useCallback((batch: SubmissionBatch) => {
     setRecentBatches((current) =>
-      [batch, ...current.filter((value) => value.id !== batch.id)].slice(0, 20),
+      [batch, ...current.filter((value) => value.id !== batch.id)]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 20),
     );
     setReceipts((current) => {
       const next = { ...current };
@@ -256,7 +286,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     return () => controller.abort();
   }, [data, period.from, effectiveEnd, receiptRetry]);
   const canSelect = (date: string, entryId: string) => canSelectEntry(editor, receipts, date, entryId);
-  const visiblePending = pendingEntries(shownDates, editor, receipts);
+  const visiblePending = pendingEntries(shownDates, editor, receipts, dateOrder);
   const canReview =
     !!selection.length &&
     selection.length <= 100 &&
@@ -265,7 +295,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     !saving &&
     selection.every((item) => shownDates.includes(item.date) && canSelect(item.date, item.entryId));
   function pendingDay(date: string) {
-    return pendingEntries([date], editor, receipts);
+    return pendingEntries([date], editor, receipts, dateOrder);
   }
   function openBatch(entries: { date: string; entryId: string }[]) {
     if (
@@ -406,6 +436,17 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   }, [hiddenDates, hiddenStorageKey]);
 
   useEffect(() => {
+    try { localStorage.setItem(orderStorageKey, JSON.stringify(dateOrder)); }
+    catch { setPreferenceNotice("O navegador não permitiu lembrar a ordem das datas. Os rascunhos não foram alterados."); }
+  }, [dateOrder, orderStorageKey]);
+
+  function changeDateOrder(next: DateSortOrder) {
+    if (next === dateOrder) return;
+    setPreferenceNotice("");
+    setDateOrder(next);
+  }
+
+  useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (editor.dirtyDates.length || catalogDirty || templateDirty) {
         event.preventDefault();
@@ -516,6 +557,11 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   const blocked = loading || saving || loadFailed;
   const canSave = dirtyCount > 0 && !blocked && !invalidDates.length;
   const selectedEnd = endDate(filters, today);
+  const providerSwitchBlockedReason = providerSwitchBlockReason({
+    saving,
+    hasOpenReview: review !== null || batchReview !== null || deletionReview !== null,
+    hasActiveSubmission: hasActiveSubmissionState(receipts, recentBatches),
+  });
 
   return (
     <div className="app-shell">
@@ -575,7 +621,11 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           setSelection([]);
           setRetry((value) => value + 1);
           setReceiptRetry((value) => value + 1);
-          setMessage(data.mode === "demo" ? "Exclusão simulada concluída. Nenhum acesso ao Redmine." : `Linha removida do ${providerLabel} e do Worklog. Recibo preservado no histórico.`);
+          setMessage(
+            data.mode === "demo"
+              ? `Exclusão simulada concluída. Nenhum acesso ao ${providerLabel}.`
+              : `Linha removida do ${providerLabel} e do Worklog. Recibo preservado no histórico.`,
+          );
         }} />}
       {review && (
         <SubmissionReview
@@ -591,6 +641,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       {batchReview && (
         <BatchReview
           {...batchReview}
+          dateOrder={dateOrder}
           providerLabel={providerLabel}
           onClose={() => {
             setBatchReview(null);
@@ -606,9 +657,13 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
             <RedmineSettings
               onClose={() => setSettingsOpen(false)}
               initialStatus={connectionStatus}
+              onStatusChange={handleProviderStatusChange}
+              switchBlockedReason={providerSwitchBlockedReason}
+              hasUnsavedCatalog={catalogDirty}
             />
           )}
           <ActivityCatalogEditor
+            key={activeProvider}
             catalog={catalog}
             loadError={catalogError}
             onSaved={setCatalog}
@@ -701,7 +756,9 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           <div className="period-title">
             <CalendarRange size={18} aria-hidden="true" />
             <h2>Período de trabalho</h2>
-            <span className="period-hint">Segunda a sexta, mais recente primeiro</span>
+            <span className="period-hint">
+              Segunda a sexta, {dateOrder === "desc" ? "mais recentes primeiro" : "mais antigas primeiro"}
+            </span>
           </div>
           <div className="period-controls">
             <label className="date-field" htmlFor="period-start">
@@ -748,6 +805,43 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
                 Até hoje<small>Acompanha a data atual</small>
               </span>
             </label>
+            <div className="date-order-field" role="group" aria-labelledby="date-order-label">
+              <span id="date-order-label" className="date-order-label">
+                Ordem das datas · {dateOrder === "desc" ? "mais recentes primeiro" : "mais antigas primeiro"}
+              </span>
+              <div className="date-order-buttons">
+                <button
+                  type="button"
+                  className={`button date-order-option ${dateOrder === "desc" ? "is-active" : "secondary"}`}
+                  aria-pressed={dateOrder === "desc"}
+                  onClick={() => changeDateOrder("desc")}
+                >
+                  {dateOrder === "desc" ? (
+                    <Check size={15} aria-hidden="true" />
+                  ) : (
+                    <ArrowDownWideNarrow size={15} aria-hidden="true" />
+                  )}
+                  <span>
+                    Decrescente <small>Mais recentes</small>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={`button date-order-option ${dateOrder === "asc" ? "is-active" : "secondary"}`}
+                  aria-pressed={dateOrder === "asc"}
+                  onClick={() => changeDateOrder("asc")}
+                >
+                  {dateOrder === "asc" ? (
+                    <Check size={15} aria-hidden="true" />
+                  ) : (
+                    <ArrowUpNarrowWide size={15} aria-hidden="true" />
+                  )}
+                  <span>
+                    Crescente <small>Mais antigas</small>
+                  </span>
+                </button>
+              </div>
+            </div>
             <span className="period-auto" role="status">
               {loading ? (
                 <>
@@ -923,7 +1017,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           Exibir dias ocultados
         </label>
         <div className="days-list" aria-busy={loading}>
-          {newestFirst(visibleDates).map((date) => (
+          {orderDates(visibleDates, dateOrder).map((date) => (
             <div key={date} hidden={hiddenDates.includes(date) && !showHiddenDays}>
               <DaySection
                 onHide={() => {
@@ -1045,7 +1139,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           </p>
         )}
         <footer className="page-footer">
-          <span>Worklog for Redmine · v{import.meta.env.VITE_APP_VERSION}</span>
+          <span>Worklog · v{import.meta.env.VITE_APP_VERSION}</span>
           <a href={repositoryUrl} target="_blank" rel="noopener noreferrer">Código e documentação</a>
           <span>
             <WifiOff size={13} aria-hidden="true" />
