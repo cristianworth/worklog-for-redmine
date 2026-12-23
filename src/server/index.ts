@@ -50,7 +50,7 @@ if (process.argv.includes("--dev")) {
 }
 app.use(handleErrors);
 server.listen(port, "127.0.0.1", () => {
-  console.log(`Worklog for Redmine: http://127.0.0.1:${port}`);
+  console.log(`Worklog: http://127.0.0.1:${port}`);
 });
 async function shutdown() {
   await vite?.close();

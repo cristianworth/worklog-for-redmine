@@ -599,7 +599,11 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           setSelection([]);
           setRetry((value) => value + 1);
           setReceiptRetry((value) => value + 1);
-          setMessage(data.mode === "demo" ? "Exclusão simulada concluída. Nenhum acesso ao Redmine." : `Linha removida do ${providerLabel} e do Worklog. Recibo preservado no histórico.`);
+          setMessage(
+            data.mode === "demo"
+              ? `Exclusão simulada concluída. Nenhum acesso ao ${providerLabel}.`
+              : `Linha removida do ${providerLabel} e do Worklog. Recibo preservado no histórico.`,
+          );
         }} />}
       {review && (
         <SubmissionReview
@@ -1109,7 +1113,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           </p>
         )}
         <footer className="page-footer">
-          <span>Worklog for Redmine · v{import.meta.env.VITE_APP_VERSION}</span>
+          <span>Worklog · v{import.meta.env.VITE_APP_VERSION}</span>
           <a href={repositoryUrl} target="_blank" rel="noopener noreferrer">Código e documentação</a>
           <span>
             <WifiOff size={13} aria-hidden="true" />
