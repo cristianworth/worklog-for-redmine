@@ -15,14 +15,37 @@ import {
 import { ConflictError, type openDraftStore } from "./storage";
 
 import { createRedmineClient } from "./redmine";
-import { ProviderError, type TimeTrackingProvider } from "./provider";
+import {
+  ProviderError,
+  toPublicProviderMetadata,
+  type ProviderRegistry,
+  type TimeTrackingProvider,
+} from "./provider";
+
+function isProviderRegistry(
+  input: TimeTrackingProvider | ProviderRegistry,
+): input is ProviderRegistry {
+  return "active" in input && typeof input.active === "function";
+}
+
+function toProviderRegistry(
+  input: TimeTrackingProvider | ProviderRegistry,
+): ProviderRegistry {
+  if (isProviderRegistry(input)) return input;
+  return {
+    active: () => input,
+    availableProviders: () => [toPublicProviderMetadata(input)],
+  };
+}
 
 export function createApp(
   store: ReturnType<typeof openDraftStore>,
-  provider: TimeTrackingProvider = createRedmineClient(null),
+  providerOrRegistry: TimeTrackingProvider | ProviderRegistry = createRedmineClient(null),
   runtime?: { instanceId: string; version: string; shutdownToken?: string; shutdown?(): void },
 ) {
   const app = express();
+  const registry = toProviderRegistry(providerOrRegistry);
+  const provider = registry.active();
   const issueLookup = createIssueLookup(provider);
   const submissionService = createSubmissionService(store, provider);
   const deletionService = createDeletionService(store, provider);
@@ -74,12 +97,16 @@ export function createApp(
     res.once("finish", runtime.shutdown);
     res.sendStatus(202);
   });
-  const providerStatus = () => ({
-    ...provider.status(),
-    provider: provider.id,
-    providerLabel: provider.label,
-    capabilities: provider.capabilities,
-  });
+  const providerStatus = () => {
+    const current = registry.active();
+    return {
+      ...current.status(),
+      provider: current.id,
+      providerLabel: current.label,
+      capabilities: current.capabilities,
+      availableProviders: registry.availableProviders(),
+    };
+  };
   app.use("/api/provider", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
