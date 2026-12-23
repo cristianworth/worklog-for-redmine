@@ -1,6 +1,6 @@
 # Roadmap — Worklog for Redmine
 
-Atualizado em 05/12/2026. Versão atual: **v0.16.0**, adicionando alternância visual da ordem de datas entre decrescente e crescente mantendo envio cronológico ([issue #15](https://github.com/cristianworth/worklog-for-redmine/issues/15)), sobre ocultação e restauração de dias não trabalhados ([issue #8](https://github.com/cristianworth/worklog-for-redmine/issues/8)) e suporte multi-provedor **Redmine** e **Businessmap (API REST v2)** ([issue #13](https://github.com/cristianworth/worklog-for-redmine/issues/13), [ADR 001](docs/adr-001-multi-provider.md)). P8 concluída; avaliação independente por visitante ([#5](https://github.com/cristianworth/worklog-for-redmine/issues/5)) segue no backlog. Histórico no [changelog](CHANGELOG.md), invariantes nas [decisões](docs/project-decisions.md) e detalhes técnicos no [plano](docs/development-plan.md).
+Atualizado em 23/12/2026. Versão atual: **v0.16.1**, com nome neutro do produto ([issue #18](https://github.com/cristianworth/worklog-for-redmine/issues/18)), sobre a alternância visual da ordem de datas com envio cronológico ([issue #15](https://github.com/cristianworth/worklog-for-redmine/issues/15)), ocultação de dias e suporte a Redmine e Businessmap. A etapa técnica da P8 está concluída; a avaliação independente por visitante ([#5](https://github.com/cristianworth/worklog-for-redmine/issues/5)) permanece pendente. Histórico no [changelog](CHANGELOG.md), invariantes nas [decisões](docs/project-decisions.md) e detalhes técnicos no [plano](docs/development-plan.md).
 
 ## Objetivo e prioridades
 
@@ -36,6 +36,7 @@ Ordem de importância: **isolamento → dados recuperáveis → fluxo completo �
 | v0.14.0 | Suporte multi-provedor (Redmine e Businessmap API v2), catálogos isolados por provedor e envio cronológico de lotes (#13) |
 | v0.15.0 | Ocultar e restaurar dias não trabalhados com preservação de rascunhos, edições e recibos (#8) |
 | v0.16.0 | Alternância visual da ordem de datas (crescente/decrescente) mantendo envio cronológico (#15) |
+| v0.16.1 | Nome neutro do produto no título, rodapé e mensagens (#18) |
 
 O cadastro privado tem 15 atividades únicas, sem cópias por projeto. Os dois testes reais anteriores mantiveram o mesmo código em dois projetos, com readback e confirmação visual de Cristian. Não validaram todas as atividades/projetos; suas autorizações estão consumidas.
 
@@ -89,7 +90,7 @@ Entregue e conferido: aviso permanente de simulação, percurso curto, rótulos 
 
 342 testes/25 arquivos, builds local/demo e auditoria do artefato aprovados; instalação limpa sem `.env`, chave ou banco conferida. CI definida para repetir os mesmos checks em pushes/PRs. Revisões, quota, corrupção, reset durante trabalho e interrupção cobertos por testes. Cristian aprovou v0.5.0, commit e push em 25/10/2026. A execução remota da CI é conferida após o push; este roadmap não equivale a um deploy.
 
-## P8 — GitHub Pages e conferência pública — concluída
+## P8 — GitHub Pages e conferência pública — etapa técnica concluída
 
 Direção: recrutadores/portfólio e endereço `github.io`, conforme conversa de 25/10/2026. Destino: **https://cristianworth.github.io/worklog-for-redmine/**. [Guia de publicação e recuperação](docs/deployment.md).
 
@@ -97,15 +98,26 @@ Direção: recrutadores/portfólio e endereço `github.io`, conforme conversa de
 2. **Publicar:** habilitar/publicar no destino autorizado; incluir o endereço no README e no atalho local. Código público e licença MIT já estão resolvidos.
 3. **Conferir como visitante:** sessão nova, recarga, restauração, tela menor e caminho direto; conferir versão e disponibilidade real do link.
 
-**Aceite:** outra pessoa experimenta a demo sem instalar Node, informar credenciais ou alcançar o backend real.
+**Aceite técnico:** demo publicada e percurso conferido sem instalar Node, informar credenciais ou alcançar o backend real. **Avaliação independente pendente:** outra pessoa experimenta a demo e fornece retorno de uso, acompanhado pela [issue #5](https://github.com/cristianworth/worklog-for-redmine/issues/5).
 
 Implementado: `build:pages`/`preview:pages`, auditoria de recursos no subdiretório e workflow que verifica todos os builds antes de enviar somente `dist-demo/`. PRs/forks não publicam no destino original; permissões de publicação ficam no job de deploy. Atalho local e link para código/documentação funcionais. README reorganizado, guias de arquitetura/uso/operação e segurança, material histórico identificado e instruções antigas consolidadas. 346 testes/26 arquivos e os três builds/auditorias aprovados; fluxo sob o caminho de produção conferido manualmente.
 
 **Conferência de 25/10/2026:** Pages ativado pelo painel em sessão autenticada, fonte GitHub Actions e HTTPS obrigatório. [Workflow aprovado com deploy](https://github.com/cristianworth/worklog-for-redmine/actions/runs/40203255383), após repetir somente o job que havia parado antes da ativação. URL pública abriu a v0.6.0 com exemplos; edição/salvamento, simulação de duas datas pelo teclado, recarga, conferência de recibo sem recriação, restauração e navegação pela marca passaram sem erros no console. Nenhum backend ou dado de uso publicado. P8 técnica concluída; avaliação independente por visitante continua como próximo retorno de uso.
 
+## Backlog e acompanhamento
+
+- [Avaliação independente da demo — #5](https://github.com/cristianworth/worklog-for-redmine/issues/5): coletar retorno de uma pessoa visitante sobre o percurso; há um [guia de avaliação](docs/demo-visitor-evaluation-guide.md).
+- [Alternar provedor pela interface — #17](https://github.com/cristianworth/worklog-for-redmine/issues/17): os recortes de implementação e testes foram integrados pelos PRs #27, #29, #31 e #33; a issue permanece aberta para acompanhamento.
+- [Contrato testável da troca de provedor — #26](https://github.com/cristianworth/worklog-for-redmine/issues/26): acompanhar os critérios do contrato e da matriz de testes; permanece pendente o registro da verificação manual no Worklog.exe, incluindo teclado e viewport estreito.
+- [Guardas e invalidação de cache/catálogo — #28](https://github.com/cristianworth/worklog-for-redmine/issues/28): o recorte de backend foi integrado pelo PR #29; a issue permanece aberta para acompanhamento dos critérios de aceite.
+- [Seletor, guardas da interface e modo demo — #30](https://github.com/cristianworth/worklog-for-redmine/issues/30): a interface foi integrada pelo PR #31 e testes ponta a ponta pelo #33; permanece pendente registrar a verificação manual no Worklog.exe da alternância Redmine ↔ Businessmap sem reiniciar, navegação por teclado e ausência de transbordamento em viewport estreito.
+- [Nome neutro do produto — #18](https://github.com/cristianworth/worklog-for-redmine/issues/18): entregue na v0.16.1 pelo PR #21; issue encerrada.
+- [Layout dos cartões e revisão em lote — #19](https://github.com/cristianworth/worklog-for-redmine/issues/19): alterações integradas pelo PR #22; issue encerrada.
+- [Rolagem horizontal do atalho Demo pública — #23](https://github.com/cristianworth/worklog-for-redmine/issues/23): correção para telas estreitas no modo local integrada pelo PR #24; issue encerrada.
+
 ## Depois da primeira publicação
 
-Coletar observações reais de uso e priorizar correções que impeçam entender ou completar o percurso. A [avaliação independente por visitante — #5](https://github.com/cristianworth/worklog-for-redmine/issues/5) acompanha o roteiro e seu resultado, sem substituir retorno externo por testes técnicos. Novas funcionalidades dependem desse retorno; não adicionar login, análises de uso, domínio próprio ou backend público só para ampliar o portfólio.
+Coletar observações reais de uso e priorizar correções que impeçam entender ou completar o percurso. A [avaliação independente por visitante — #5](https://github.com/cristianworth/worklog-for-redmine/issues/5) acompanha o roteiro e seu resultado, sem substituir retorno externo por testes técnicos. Usar esse retorno para priorizar melhorias da demo; não adicionar login, análises de uso, domínio próprio ou backend público só para ampliar o portfólio.
 
 ## Limites preservados
 
