@@ -24,6 +24,7 @@ export interface PublicProviderMetadata {
 export interface ProviderRegistry {
   active(): TimeTrackingProvider;
   availableProviders(): PublicProviderMetadata[];
+  switchTo?(id: ProviderId): TimeTrackingProvider;
 }
 
 export function toPublicProviderMetadata(

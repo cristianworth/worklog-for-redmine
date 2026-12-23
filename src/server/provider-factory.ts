@@ -114,5 +114,9 @@ export function createProviderRegistryFromEnv(
       toPublicProviderMetadata(redmine),
       toPublicProviderMetadata(businessmap),
     ],
+    switchTo: (id) => {
+      activeProvider = id === "businessmap" ? businessmap : redmine;
+      return activeProvider;
+    },
   };
 }

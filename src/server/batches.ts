@@ -60,7 +60,8 @@ export function createBatchService(
       updatedAt: now,
       message: "Revise todas as linhas. Nenhuma criação foi solicitada.",
     };
-    const reader = submissions.createReader();
+    const provider = submissions.activeProvider();
+    const reader = submissions.createReader(provider);
     for (const selection of entries) {
       try {
         const record = await submissions.prepare(
@@ -68,6 +69,7 @@ export function createBatchService(
           selection.entryId,
           selection.revision,
           reader,
+          provider,
         );
         value.items.push({
           selection,
@@ -97,11 +99,15 @@ export function createBatchService(
     return store.saveBatch(value);
   }
   function start(id: string): Promise<SubmissionBatch> {
+    const provider = submissions.activeProvider();
     const value = store.beginBatch(id);
     active.add(id);
-    return run(value);
+    return run(value, provider);
   }
-  async function run(value: SubmissionBatch): Promise<SubmissionBatch> {
+  async function run(
+    value: SubmissionBatch,
+    provider: ReturnType<typeof submissions.activeProvider>,
+  ): Promise<SubmissionBatch> {
     let interrupted = false;
     try {
       const pending = value.items.filter(
@@ -109,6 +115,7 @@ export function createBatchService(
       );
       const errors = await submissions.preflight(
         pending.map((item) => item.record!.id),
+        provider,
       );
       if (errors.size) {
         for (const item of pending) {
@@ -125,7 +132,7 @@ export function createBatchService(
       for (const item of orderBatchExecution(value.items)) {
         if (item.record!.state !== "prepared") continue;
         try {
-          const result = await submissions.send(item.record!.id);
+          const result = await submissions.send(item.record!.id, provider);
           item.record = result;
           if (!["confirmed", "existing"].includes(result.state))
             interrupted = true;
