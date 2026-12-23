@@ -2,7 +2,7 @@ import type { ActivityCatalog } from "../shared/activities";
 import type { DraftDay } from "../shared/worklogs";
 import type { DayTemplate } from "../shared/day-template";
 import type { BatchSelection, SubmissionBatch } from "../shared/batches";
-import type { SubmissionRecord } from "../shared/submissions";
+import type { ProviderId, SubmissionRecord } from "../shared/submissions";
 
 export interface IssueDetails {
   id: number;
@@ -10,13 +10,22 @@ export interface IssueDetails {
   status: { id: number; name: string };
   project: { id: number; name: string };
 }
+export interface AvailableProvider {
+  id: ProviderId;
+  label: string;
+  configured: boolean;
+  hasApiKey: boolean;
+  certificateException: boolean;
+  capabilities: { remoteDeletion: boolean };
+}
 export interface ConnectionStatus {
   configured: boolean;
   hasApiKey: boolean;
   certificateException: boolean;
-  provider?: "redmine" | "businessmap";
+  provider?: ProviderId;
   providerLabel?: string;
   capabilities?: { remoteDeletion: boolean };
+  availableProviders?: AvailableProvider[];
 }
 export type SubmissionAction = "confirm" | "verify" | "reconcile" | "recover-deletion";
 
@@ -40,6 +49,7 @@ export interface WorklogDataAccess {
   saveDayTemplate(template: DayTemplate): Promise<DayTemplate>;
   readIssue(code: string, refresh: boolean, signal?: AbortSignal): Promise<IssueDetails>;
   readConnectionStatus(signal?: AbortSignal): Promise<ConnectionStatus>;
+  switchProvider?(provider: ProviderId): Promise<ConnectionStatus>;
   checkConnection(): Promise<void>;
   listSubmissions(from: string, to: string, signal?: AbortSignal): Promise<SubmissionRecord[]>;
   listBatches(from: string, to: string, signal?: AbortSignal): Promise<SubmissionBatch[]>;

@@ -127,6 +127,16 @@ export function createHttpDataAccess(
         { signal },
       );
     },
+    async switchProvider(provider) {
+      return json(
+        "/api/provider", "Não foi possível trocar o provedor.",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider }),
+        },
+      );
+    },
     async checkConnection() {
       const data = await json(
         "/api/provider/check", "Não foi possível testar o acesso.", { method: "POST" },

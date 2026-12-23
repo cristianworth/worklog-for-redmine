@@ -59,6 +59,7 @@ import {
 } from "./editor";
 import { DaySection } from "./DaySection";
 import { RedmineSettings } from "./RedmineSettings";
+import { hasActiveSubmissionState, providerSwitchBlockReason } from "./provider-switch";
 import { ActivityCatalogEditor } from "./ActivityCatalogEditor";
 import type { ActivityCatalog } from "../shared/activities";
 import type { ConnectionStatus } from "./data-access";
@@ -199,6 +200,22 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     revision: number;
   } | null>(null);
   const [deletionReview, setDeletionReview] = useState<{ record: SubmissionRecord; revision: number } | null>(null);
+  const handleProviderStatusChange = useCallback((updated: ConnectionStatus) => {
+    setConnectionStatus((current) => {
+      const previousProvider = current?.provider;
+      const nextProvider = updated.provider;
+      if (previousProvider && nextProvider && previousProvider !== nextProvider) {
+        setCatalog(null);
+        setCatalogError("");
+        setCatalogRetry((value) => value + 1);
+        setReview(null);
+        setBatchReview(null);
+        setDeletionReview(null);
+        setSelection([]);
+      }
+      return updated;
+    });
+  }, []);
   const [removedDate, setRemovedDate] = useState<string | null>(null);
   useEffect(() => {
     if (!removedDate) return;
@@ -540,6 +557,11 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   const blocked = loading || saving || loadFailed;
   const canSave = dirtyCount > 0 && !blocked && !invalidDates.length;
   const selectedEnd = endDate(filters, today);
+  const providerSwitchBlockedReason = providerSwitchBlockReason({
+    saving,
+    hasOpenReview: review !== null || batchReview !== null || deletionReview !== null,
+    hasActiveSubmission: hasActiveSubmissionState(receipts, recentBatches),
+  });
 
   return (
     <div className="app-shell">
@@ -635,9 +657,13 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
             <RedmineSettings
               onClose={() => setSettingsOpen(false)}
               initialStatus={connectionStatus}
+              onStatusChange={handleProviderStatusChange}
+              switchBlockedReason={providerSwitchBlockedReason}
+              hasUnsavedCatalog={catalogDirty}
             />
           )}
           <ActivityCatalogEditor
+            key={activeProvider}
             catalog={catalog}
             loadError={catalogError}
             onSaved={setCatalog}
