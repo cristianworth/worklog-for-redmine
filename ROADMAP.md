@@ -1,6 +1,6 @@
 # Roadmap — Worklog for Redmine
 
-Atualizado em 23/12/2026. Versão atual: **v0.16.1**, com nome neutro do produto ([issue #18](https://github.com/cristianworth/worklog-for-redmine/issues/18)), sobre a alternância visual da ordem de datas com envio cronológico ([issue #15](https://github.com/cristianworth/worklog-for-redmine/issues/15)), ocultação de dias e suporte a Redmine e Businessmap. A etapa técnica da P8 está concluída; a avaliação independente por visitante ([#5](https://github.com/cristianworth/worklog-for-redmine/issues/5)) permanece pendente. Histórico no [changelog](CHANGELOG.md), invariantes nas [decisões](docs/project-decisions.md) e detalhes técnicos no [plano](docs/development-plan.md).
+Atualizado em 23/12/2026. Versão atual: **v0.16.2**, com nome neutro do produto ([issue #18](https://github.com/cristianworth/worklog-for-redmine/issues/18)), sobre a alternância visual da ordem de datas com envio cronológico ([issue #15](https://github.com/cristianworth/worklog-for-redmine/issues/15)), ocultação de dias e suporte a Redmine e Businessmap. A etapa técnica da P8 está concluída; a avaliação independente por visitante ([#5](https://github.com/cristianworth/worklog-for-redmine/issues/5)) permanece pendente. Histórico no [changelog](CHANGELOG.md), invariantes nas [decisões](docs/project-decisions.md) e detalhes técnicos no [plano](docs/development-plan.md).
 
 ## Objetivo e prioridades
 
@@ -37,6 +37,7 @@ Ordem de importância: **isolamento → dados recuperáveis → fluxo completo �
 | v0.15.0 | Ocultar e restaurar dias não trabalhados com preservação de rascunhos, edições e recibos (#8) |
 | v0.16.0 | Alternância visual da ordem de datas (crescente/decrescente) mantendo envio cronológico (#15) |
 | v0.16.1 | Nome neutro do produto no título, rodapé e mensagens (#18) |
+| v0.16.2 | Correções de vulnerabilidades e reforço da cadeia de dependências e CI |
 
 O cadastro privado tem 15 atividades únicas, sem cópias por projeto. Os dois testes reais anteriores mantiveram o mesmo código em dois projetos, com readback e confirmação visual de Cristian. Não validaram todas as atividades/projetos; suas autorizações estão consumidas.
 
