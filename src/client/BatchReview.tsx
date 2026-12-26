@@ -12,6 +12,33 @@ import { demoSubmissionLabel, submissionLabel } from "./submission-labels";
 import { useWorklogData } from "./WorklogDataProvider";
 import { BatchProgress } from "./BatchProgress";
 import { formatReceiptDate } from "./ReceiptBadge";
+import type { WorklogDataAccess } from "./data-access";
+
+export async function reconcileBatchResult(data: WorklogDataAccess, batchId: string, recordId: string) {
+  try {
+    const result = await data.actOnSubmission(recordId, "reconcile");
+    if (result.id !== recordId || !submissionLabel[result.state]) throw new Error("Resposta de confer\u00eancia inv\u00e1lida.");
+  } catch (error) {
+    return { kind: "action-error" as const, error };
+  }
+  try {
+    const batch = await data.readBatch(batchId);
+    if (batch.id !== batchId) throw new Error("Lote incorreto.");
+    return { kind: "success" as const, batch };
+  } catch {
+    return { kind: "read-error" as const };
+  }
+}
+
+export function focusReconciledStatus(batch: SubmissionBatch, recordId: string, statuses: ReadonlyMap<string, { focus(): void }>) {
+  const stillAvailable = batch.state === "interrupted" && batch.items.some((item) =>
+    item.record?.id === recordId && !item.error && !item.record.deletion &&
+    (item.record.state === "uncertain" || item.record.state === "sending"),
+  );
+  if (stillAvailable) return false;
+  statuses.get(recordId)?.focus();
+  return true;
+}
 
 export function BatchReview({
   entries,
@@ -33,13 +60,17 @@ export function BatchReview({
   const data = useWorklogData();
   const dialog = useRef<HTMLDialogElement>(null);
   const preparation = useRef<Promise<SubmissionBatch> | null>(null);
+  const statusRefs = useRef(new Map<string, HTMLSpanElement>());
+  const focusAfterRefresh = useRef<string | null>(null);
+  const operationLock = useRef(false);
   const [batch, setBatch] = useState<SubmissionBatch | null>(initial ?? null);
-  const [operation, setOperation] = useState<"preparing" | "confirming" | "refreshing" | null>(
+  const [operation, setOperation] = useState<"preparing" | "confirming" | "refreshing" | `reconciling:${string}` | null>(
     initial ? null : "preparing",
   );
   const busy = operation !== null;
   const [confirmBlocked, setConfirmBlocked] = useState(false);
   const [error, setError] = useState("");
+  const [lineError, setLineError] = useState<{ id: string; message: string } | null>(null);
   const pendingCount = batch?.items.filter((item) => item.record?.state === "prepared").length ?? 0;
   const accept = useCallback(
     (next: SubmissionBatch) => {
@@ -77,18 +108,25 @@ export function BatchReview({
       alive = false;
     };
   }, [data, entries, batchId, initial, accept]);
+  useEffect(() => {
+    const id = focusAfterRefresh.current;
+    if (id && batch && focusReconciledStatus(batch, id, statusRefs.current)) {
+      focusAfterRefresh.current = null;
+    }
+  }, [batch]);
   const currentId = batch?.id;
   const refresh = useCallback(async () => {
-    if (!currentId) return;
+    if (!currentId || busy || operationLock.current) return;
     setOperation("refreshing");
     try {
       const next = await data.readBatch(currentId);
       accept(next);
+      setLineError(null);
       setError("");
     } finally {
       setOperation(null);
     }
-  }, [data, currentId, accept]);
+  }, [data, currentId, accept, busy]);
   useEffect(() => {
     if (!currentId || batch?.state !== "running") return;
     let stopped = false;
@@ -137,6 +175,29 @@ export function BatchReview({
         `${reason} Confira os resultados. Se o lote não iniciou, feche e prepare uma nova revisão.`,
       );
     } finally {
+      setOperation(null);
+    }
+  }
+  async function reconcile(recordId: string) {
+    if (!batch || busy || operationLock.current) return;
+    operationLock.current = true;
+    setOperation(`reconciling:${recordId}`);
+    setLineError(null);
+    setError("");
+    try {
+      const result = await reconcileBatchResult(data, batch.id, recordId);
+      if (result.kind === "action-error") {
+        setLineError({ id: recordId, message: `N\u00e3o foi poss\u00edvel conferir o resultado. ${result.error instanceof Error ? result.error.message : "Tente novamente."}` });
+        return;
+      }
+      focusAfterRefresh.current = recordId;
+      if (result.kind === "read-error") {
+        setLineError({ id: recordId, message: "A confer\u00eancia terminou, mas os resultados n\u00e3o foram atualizados. Use Atualizar resultados; nenhum envio ser\u00e1 repetido." });
+      } else {
+        accept(result.batch);
+      }
+    } finally {
+      operationLock.current = false;
       setOperation(null);
     }
   }
@@ -236,6 +297,8 @@ export function BatchReview({
                             : `Linha ${index + 1}`}
                         </strong>
                         <span
+                          tabIndex={-1}
+                          ref={(element) => { if (record) { if (element) statusRefs.current.set(record.id, element); else statusRefs.current.delete(record.id); } }}
                           className={`result-${record && hasVerificationProblem(record) ? "uncertain" : (record?.state ?? "rejected")}`}
                         >
                           {label}
@@ -263,7 +326,7 @@ export function BatchReview({
                               record.state,
                             ) && (
                               <p className="settings-note">
-                                {record.message}{record.state !== "deleted" && " Use Ver resultado na linha para conferir sem reenviar."}
+                                {record.message}{record.state !== "deleted" && (batch.state !== "interrupted" || item.error || record.deletion || !["uncertain", "sending"].includes(record.state)) && " Use Ver resultado na linha para conferir sem reenviar."}
                               </p>
                             )}
                           {record?.deletion && <details><summary>Histórico da exclusão{record.simulated ? " simulada" : ""}</summary>
@@ -271,6 +334,13 @@ export function BatchReview({
                           </details>}
                         </>
                       )}
+                      {record && batch.state === "interrupted" && !item.error && !record.deletion && (record.state === "uncertain" || record.state === "sending") && (
+                        <button className="button secondary" disabled={busy} aria-label={`Conferir resultado${data.mode === "demo" ? " simulado" : ""} de ${shortDate(date)}, ${s ? `tarefa ${s.issueId}, ` : ""}linha ${index + 1}`} onClick={() => void reconcile(record.id)}>
+                          {operation === `reconciling:${record.id}` ? "Conferindo resultado…" : `Conferir resultado${data.mode === "demo" ? " simulado" : ""}`}
+                        </button>
+                      )}
+                      {record?.state === "prepared" && batch.state === "interrupted" && <p className="settings-note">Para enviar esta linha, faça uma nova seleção e revisão.</p>}
+                      {record && lineError?.id === record.id && <p className="field-error" role="alert">{lineError.message}</p>}
                       {item.error && (
                         <p className="field-error" role="alert">
                           {item.error}
