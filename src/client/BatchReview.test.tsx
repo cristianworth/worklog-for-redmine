@@ -216,3 +216,23 @@ describe("batch review visual date ordering", () => {
     );
   });
 });
+
+
+describe("batch reconciliation availability", () => {
+  it("offers the simulated read-only action only for eligible interrupted receipts", async () => {
+    const { data, dates, editor, renderBatch } = await canonicalFixture();
+    const selected = pendingEntries(dates, editor, {}, "desc").map((item) => ({ ...item, revision: editor.days[item.date].revision }));
+    const batch = await data.prepareBatch(selected);
+    batch.state = "interrupted";
+    batch.items[0].record!.state = "uncertain";
+    batch.items[1].record!.state = "sending";
+    batch.items[1].error = "superseded";
+    batch.items[2].record!.state = "uncertain";
+    batch.items[2].record!.deletion = { state: "uncertain", startedAt: "2026-10-26T00:00:00Z", updatedAt: "2026-10-26T00:00:00Z", events: [] };
+    const html = renderBatch(batch, "desc");
+    expect(html.match(/aria-label="Conferir resultado simulado/g)).toHaveLength(1);
+    expect(html).toContain("N\u00e3o enviado");
+    batch.state = "running";
+    expect(renderBatch(batch, "desc")).not.toContain('aria-label="Conferir resultado simulado');
+  });
+});
