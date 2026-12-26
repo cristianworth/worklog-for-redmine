@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { BatchReview } from "./BatchReview";
+import { describe, expect, it, vi } from "vitest";
+import { BatchReview, focusReconciledStatus, reconcileBatchResult } from "./BatchReview";
+import type { WorklogDataAccess } from "./data-access";
 import { WorklogDataProvider } from "./WorklogDataProvider";
 import { createDemoDataAccess } from "./demo-data-access";
 import { toEditor, type EditorState } from "./editor";
@@ -234,5 +235,68 @@ describe("batch reconciliation availability", () => {
     expect(html).toContain("N\u00e3o enviado");
     batch.state = "running";
     expect(renderBatch(batch, "desc")).not.toContain('aria-label="Conferir resultado simulado');
+  });
+});
+
+
+describe("batch reconciliation controller", () => {
+  async function setup() {
+    const fixture = await canonicalFixture();
+    const selected = pendingEntries(fixture.dates, fixture.editor, {}, "desc")
+      .map((item) => ({ ...item, revision: fixture.editor.days[item.date].revision }));
+    const batch = await fixture.data.prepareBatch(selected);
+    batch.state = "interrupted";
+    batch.items[0].record!.state = "uncertain";
+    const confirmed = structuredClone(batch);
+    confirmed.items[0].record!.state = "confirmed";
+    const data: WorklogDataAccess = {
+      ...fixture.data,
+      prepareBatch: vi.fn(), confirmBatch: vi.fn(), prepareSubmission: vi.fn(),
+      deleteSubmission: vi.fn(), saveDays: vi.fn(),
+      actOnSubmission: vi.fn().mockResolvedValue(confirmed.items[0].record),
+      readBatch: vi.fn().mockResolvedValue(confirmed),
+    };
+    return { ...fixture, data, batch, confirmed, id: batch.items[0].record!.id };
+  }
+
+  it("reads one reconciled receipt and the batch without creating or submitting anything", async () => {
+    const { data, batch, confirmed, id, renderBatch } = await setup();
+    const result = await reconcileBatchResult(data, batch.id, id);
+    expect(result).toEqual({ kind: "success", batch: confirmed });
+    expect(data.actOnSubmission).toHaveBeenCalledExactlyOnceWith(id, "reconcile");
+    expect(data.readBatch).toHaveBeenCalledExactlyOnceWith(batch.id);
+    for (const method of [data.prepareBatch, data.confirmBatch, data.prepareSubmission, data.deleteSubmission, data.saveDays]) {
+      expect(method).not.toHaveBeenCalled();
+    }
+    expect(batch.items[0].record!.state).toBe("uncertain");
+    expect(confirmed.items[0].record!.state).toBe("confirmed");
+    expect(confirmed.items[1].record!.state).toBe("prepared");
+    expect(renderBatch(confirmed, "desc")).toContain("N\u00e3o enviado");
+  });
+
+  it("distinguishes action failure from read failure and permits a later read", async () => {
+    const { data, batch, confirmed, id } = await setup();
+    vi.mocked(data.actOnSubmission).mockRejectedValueOnce(new Error("action failed"));
+    expect(await reconcileBatchResult(data, batch.id, id)).toMatchObject({ kind: "action-error" });
+    expect(data.readBatch).not.toHaveBeenCalled();
+    vi.mocked(data.readBatch).mockRejectedValueOnce(new Error("read failed"));
+    expect(await reconcileBatchResult(data, batch.id, id)).toEqual({ kind: "read-error" });
+    expect(await data.readBatch(batch.id)).toEqual(confirmed);
+    expect(data.actOnSubmission).toHaveBeenCalledTimes(2);
+    expect(data.readBatch).toHaveBeenCalledTimes(2);
+    expect(data.confirmBatch).not.toHaveBeenCalled();
+  });
+
+  it("moves focus to the same line status after its action disappears", async () => {
+    const { batch, confirmed, id, renderBatch } = await setup();
+    const focus = vi.fn();
+    const statuses = new Map([[id, { focus }]]);
+    expect(focusReconciledStatus(batch, id, statuses)).toBe(false);
+    expect(focus).not.toHaveBeenCalled();
+    const html = renderBatch(confirmed, "desc");
+    expect(html).toContain('tabindex="-1"');
+    expect(html).not.toContain('aria-label="Conferir resultado simulado');
+    expect(focusReconciledStatus(confirmed, id, statuses)).toBe(true);
+    expect(focus).toHaveBeenCalledOnce();
   });
 });
