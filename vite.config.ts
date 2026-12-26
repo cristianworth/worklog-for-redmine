@@ -16,7 +16,7 @@ const demoIsolation: Plugin = {
         tag: "meta",
         attrs: {
           "http-equiv": "Content-Security-Policy",
-          content: "connect-src 'none'; form-action 'none'",
+          content: "connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'",
         },
         injectTo: "head-prepend",
     }];

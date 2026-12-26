@@ -16,7 +16,7 @@ let success = false;
 const foreign = createServer((_req, res) => { res.setHeader("content-type", "application/json"); res.end('{"application":"another-app"}'); });
 await new Promise((resolve) => foreign.listen(0, "127.0.0.1", resolve));
 const preferred = foreign.address().port;
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:REDMINE_|WORKLOG_LAUNCHER_|PORT$)/i.test(key)));
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:REDMINE_|BUSINESSMAP_|WORKLOG_PROVIDER$|WORKLOG_LAUNCHER_|PORT$)/i.test(key)));
 
 async function openWorker() {
   const child = spawn(process.execPath, [join(root, "scripts/launch-worklog.mjs")], {
