@@ -12,6 +12,11 @@ Histórico das versões. Criado em 23/10/2026 com a base anterior ao modelo regi
 - Antes de cada commit/merge, ler este arquivo e avaliar uma versão proporcional à entrega. Em 25/10/2026, Cristian delegou ao agente a decisão de versão neste projeto e pediu push automático dos commits coesos, sem nova confirmação rotineira. Commits e pushes seguem o escopo autorizado na branch de trabalho e o [processo de contribuição](CONTRIBUTING.md#issues-and-pull-requests); integração exige aprovação do diff e autorização próprias. Não incrementar a versão por commit da mesma entrega. Publicação e dados reais continuam sujeitos ao escopo autorizado.
 - Nunca incluir credenciais, planilhas privadas, bancos, backups ou dados reais nos registros, tags e arquivos distribuídos.
 
+## [0.16.2] — 2026-12-26
+
+- **Segurança:** atualiza `vite` para `8.4.6` e `body-parser` para `2.4.0`, corrigindo vulnerabilidades nas dependências.
+- **Supply chain e CI:** fixa por SHA de commit as sete referências de GitHub Actions e adiciona `npm audit --omit=dev --audit-level=high` ao workflow `.github/workflows/verify.yml`.
+
 ## [0.16.1] — 2026-12-10
 
 - **Nome do produto:** usa Worklog no título da aba, no rodapé e no log de inicialização. A descrição cita Redmine e Businessmap, e a confirmação da exclusão simulada usa o nome do provedor ativo. Resolve a issue #18.
