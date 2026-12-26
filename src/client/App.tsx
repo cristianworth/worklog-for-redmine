@@ -200,6 +200,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     revision: number;
   } | null>(null);
   const [deletionReview, setDeletionReview] = useState<{ record: SubmissionRecord; revision: number } | null>(null);
+  const dialogOpenerRef = useRef<HTMLElement | null>(null);
   const handleProviderStatusChange = useCallback((updated: ConnectionStatus) => {
     setConnectionStatus((current) => {
       const previousProvider = current?.provider;
@@ -211,11 +212,27 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
         setReview(null);
         setBatchReview(null);
         setDeletionReview(null);
+        dialogOpenerRef.current = null;
         setSelection([]);
       }
       return updated;
     });
   }, []);
+  function captureDialogOpener() {
+    if (!dialogOpenerRef.current && document.activeElement instanceof HTMLElement) {
+      dialogOpenerRef.current = document.activeElement;
+    }
+  }
+  function restoreDialogFocus() {
+    const opener = dialogOpenerRef.current;
+    dialogOpenerRef.current = null;
+    requestAnimationFrame(() => {
+      if (opener?.isConnected) opener.focus();
+      if (!opener?.isConnected || document.activeElement !== opener) {
+        document.querySelector<HTMLElement>("#main-content")?.focus();
+      }
+    });
+  }
   const [removedDate, setRemovedDate] = useState<string | null>(null);
   useEffect(() => {
     if (!removedDate) return;
@@ -311,6 +328,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       )
     )
       return;
+    captureDialogOpener();
     setBatchReview({
       entries: entries.map((item) => ({
         ...item,
@@ -333,6 +351,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   function openReview(date: string, entryId: string) {
     const day = editor.days[date];
     const record = receipts[`${date}:${entryId}`];
+    if (day) captureDialogOpener();
     if (day && record?.deletion) { setDeletionReview({ record, revision: day.revision }); return; }
     if (day) setReview({ date, entryId, revision: day.revision });
   }
@@ -607,7 +626,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       {deletionReview && <DeletionReview initial={deletionReview.record} revision={deletionReview.revision}
         providerLabel={providerLabel}
         onRecord={receiveRecord}
-        onClose={() => { setDeletionReview(null); setReceiptRetry((value) => value + 1); }}
+        onClose={() => { setDeletionReview(null); restoreDialogFocus(); setReceiptRetry((value) => value + 1); }}
         onDeleted={() => {
           const { date, entryId } = deletionReview.record.snapshot;
           setEditor((current) => {
@@ -617,6 +636,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
             } } } : current;
           });
           setDeletionReview(null);
+          dialogOpenerRef.current = null;
           setRemovedDate(date);
           setSelection([]);
           setRetry((value) => value + 1);
@@ -633,6 +653,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           providerLabel={providerLabel}
           onClose={() => {
             setReview(null);
+            restoreDialogFocus();
             setSelection([]);
           }}
           onRecord={receiveRecord}
@@ -645,6 +666,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
           providerLabel={providerLabel}
           onClose={() => {
             setBatchReview(null);
+            restoreDialogFocus();
             setSelection([]);
             setReceiptRetry((value) => value + 1);
           }}
@@ -912,7 +934,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
                 <button
                   className="text-button"
                   key={batch.id}
-                  onClick={() => setBatchReview({ batchId: batch.id })}
+                  onClick={() => { captureDialogOpener(); setBatchReview({ batchId: batch.id }); }}
                 >
                   Ver lote · {batch.items.length} {batch.items.length === 1 ? "linha" : "linhas"} ·{" "}
                   {batch.state === "finished"
@@ -1069,8 +1091,10 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
                     !hiddenDates.includes(date) &&
                     !editor.dirtyDates.includes(date) &&
                     (record.snapshot.provider ?? "redmine") === activeProvider
-                  )
+                  ) {
+                    captureDialogOpener();
                     setDeletionReview({ record, revision: editor.days[date].revision });
+                  }
                 } : undefined}
                 today={today}
                 copied={copied}
