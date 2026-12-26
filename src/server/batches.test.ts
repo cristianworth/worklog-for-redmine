@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openDraftStore } from "./storage";
+import { ConflictError, openDraftStore } from "./storage";
 import { createRedmineClient } from "./redmine";
 import { createBusinessmapClient } from "./businessmap";
 import { createSubmissionService } from "./submissions";
@@ -677,5 +678,170 @@ describe("batch submission", () => {
         ).json()
       ).batches,
     ).toHaveLength(1);
+  });
+
+  const requiredTables = [
+    "draft_days",
+    "day_template",
+    "activity_catalog",
+    "submission_records",
+    "submission_batches",
+  ] as const;
+
+  function verifySqliteCopyReadOnly(candidatePath: string) {
+    if (!existsSync(candidatePath)) {
+      throw new Error(`Missing SQLite copy: ${candidatePath}`);
+    }
+    if (statSync(candidatePath).size <= 0) {
+      throw new Error(`Empty SQLite copy: ${candidatePath}`);
+    }
+    const db = new DatabaseSync(candidatePath, { readOnly: true });
+    try {
+      const check = db.prepare("PRAGMA quick_check").get() as
+        | { quick_check?: string }
+        | undefined;
+      if (check?.quick_check !== "ok") {
+        throw new Error(`SQLite quick_check failed: ${check?.quick_check ?? "unknown"}`);
+      }
+      const tables = new Set(
+        (
+          db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .all() as Array<{ name: string }>
+        ).map((row) => row.name),
+      );
+      for (const table of requiredTables) {
+        if (!tables.has(table)) {
+          throw new Error(`Missing required table: ${table}`);
+        }
+      }
+      return { quickCheck: check.quick_check, tables };
+    } finally {
+      db.close();
+    }
+  }
+
+  it("preserves drafts, template, catalog, receipts and interrupted batch across a closed SQLite copy without remote calls", async () => {
+    folder = mkdtempSync(join(tmpdir(), "worklog-copy-"));
+    const sourcePath = join(folder, "source.sqlite");
+    const copyPath = join(folder, "copy.sqlite");
+
+    const t = setup(sourcePath);
+    const incompleteDraft = store.save({
+      date: "2026-10-13",
+      revision: 0,
+      entries: [
+        {
+          id: "draft-incomplete",
+          issue: "",
+          minutes: 45,
+          comment: "Rascunho parcial",
+          activity: "",
+        },
+      ],
+    });
+    const savedTemplate = store.saveDayTemplate({
+      revision: 0,
+      entries: [
+        {
+          id: "tpl-1",
+          issue: "2001",
+          minutes: 60,
+          comment: "Rotina diaria",
+          activity: "Review",
+        },
+      ],
+    });
+    const savedCatalog = store.readActivities();
+
+    const review = await t.service.prepare(t.selections);
+    t.fail(2, 500);
+    const interrupted = await t.service.start(review.id);
+    expect(interrupted.state).toBe("interrupted");
+    expect(interrupted.items.map((item) => item.record?.state)).toEqual([
+      "confirmed",
+      "uncertain",
+      "prepared",
+    ]);
+
+    // Cleanly close before copying so no pending WAL/SHM frames are lost.
+    store.close();
+    cleanupStore = () => {};
+    const sourceSizeBeforeCopy = statSync(sourcePath).size;
+
+    copyFileSync(sourcePath, copyPath);
+    const inspection = verifySqliteCopyReadOnly(copyPath);
+    expect(inspection.quickCheck).toBe("ok");
+    for (const table of requiredTables) {
+      expect(inspection.tables.has(table)).toBe(true);
+    }
+
+    const copiedStore = openDraftStore(copyPath);
+    cleanupStore = () => copiedStore.close();
+
+    const spyFetch = vi.fn<typeof fetch>().mockImplementation(async () => {
+      throw new Error("Unexpected remote call during offline copy inspection");
+    });
+    const spyClient = createRedmineClient(
+      { baseUrl: "https://example.invalid/", apiKey: "synthetic" },
+      spyFetch,
+    );
+    const copiedBatches = createBatchService(
+      copiedStore,
+      createSubmissionService(copiedStore, spyClient),
+    );
+
+    const copiedSubmittedDay = copiedStore.read("2026-10-12");
+    const copiedIncompleteDay = copiedStore.read("2026-10-13");
+    expect(copiedSubmittedDay.entries).toEqual(t.days[0].entries);
+    expect(copiedIncompleteDay).toEqual(incompleteDraft);
+    expect(copiedStore.readDayTemplate()).toEqual(savedTemplate);
+    expect(copiedStore.readActivities()).toEqual(savedCatalog);
+
+    const copiedBatch = copiedBatches.get(review.id);
+    expect(copiedBatch.state).toBe("interrupted");
+    expect(copiedBatch.items.map((item) => item.record?.state)).toEqual([
+      "confirmed",
+      "uncertain",
+      "prepared",
+    ]);
+    expect(
+      copiedStore
+        .submissions("2026-10-12", "2026-10-12")
+        .map((record) => record.state)
+        .sort(),
+    ).toEqual(["confirmed", "prepared", "uncertain"]);
+
+    expect(() => copiedBatches.start(review.id)).toThrow();
+    expect(() =>
+      copiedStore.save({
+        ...copiedSubmittedDay,
+        entries: copiedSubmittedDay.entries.map((entry) =>
+          entry.id === "row-2"
+            ? { ...entry, comment: "Tentativa de edicao apos copia" }
+            : entry,
+        ),
+      }),
+    ).toThrow(ConflictError);
+    expect(spyFetch).not.toHaveBeenCalled();
+
+    // Source database remains intact and readable after inspecting the copy.
+    expect(statSync(sourcePath).size).toBe(sourceSizeBeforeCopy);
+    const sourceInspection = verifySqliteCopyReadOnly(sourcePath);
+    expect(sourceInspection.quickCheck).toBe("ok");
+  });
+
+  it("rejects missing or corrupted SQLite copies during read-only pre-check without creating an empty database", () => {
+    folder = mkdtempSync(join(tmpdir(), "worklog-copy-invalid-"));
+    const missingPath = join(folder, "missing.sqlite");
+    const corruptedPath = join(folder, "corrupted.sqlite");
+    const corruptedPayload = "not a sqlite database";
+    writeFileSync(corruptedPath, corruptedPayload, "utf8");
+
+    expect(() => verifySqliteCopyReadOnly(missingPath)).toThrow();
+    expect(existsSync(missingPath)).toBe(false);
+
+    expect(() => verifySqliteCopyReadOnly(corruptedPath)).toThrow();
+    expect(statSync(corruptedPath).size).toBe(Buffer.byteLength(corruptedPayload, "utf8"));
   });
 });
