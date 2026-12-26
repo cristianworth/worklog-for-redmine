@@ -62,7 +62,9 @@ import { RedmineSettings } from "./RedmineSettings";
 import { hasActiveSubmissionState, providerSwitchBlockReason } from "./provider-switch";
 import { ActivityCatalogEditor } from "./ActivityCatalogEditor";
 import type { ActivityCatalog } from "../shared/activities";
-import type { ConnectionStatus } from "./data-access";
+import { DataAccessError, type ConnectionStatus } from "./data-access";
+import type { DraftDay } from "../shared/worklogs";
+import { SaveComparison, readComparison } from "./SaveComparison";
 import { useWorklogData } from "./WorklogDataProvider";
 import { DemoControls } from "./DemoControls";
 import worklogMark from "./assets/worklog-mark.svg?no-inline";
@@ -127,6 +129,10 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [saveConflict, setSaveConflict] = useState<{ days: DraftDay[]; message: string } | null>(null);
+  const [comparison, setComparison] = useState<{ days: DraftDay[]; readAt: string } | null>(null);
+  const [comparisonError, setComparisonError] = useState("");
+  const [comparing, setComparing] = useState(false);
   const [filterError, setFilterError] = useState("");
   const [message, setMessage] = useState("");
   const [preferenceNotice, setPreferenceNotice] = useState("");
@@ -522,14 +528,16 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   }
 
   async function save() {
-    if (!editor.dirtyDates.length || saving) return;
+    if (!editor.dirtyDates.length || saving || comparing) return;
     setSaving(true);
+    setSaveConflict(null);
+    setComparison(null);
+    setComparisonError("");
     setError("");
     setMessage("");
     try {
-      const pending = editor.dirtyDates.map((date) =>
-        toDraftDay(editor.days[date]),
-      );
+      const pending = editor.dirtyDates.map((date) => toDraftDay(editor.days[date]));
+      try {
       const saved = await data.saveDays(pending);
       const expected = new Map(
         pending.map((day) => [day.date, day.revision + 1]),
@@ -544,6 +552,11 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       setMessage(
         `${saved.length === 1 ? "Rascunhos de 1 dia salvos" : `Rascunhos de ${saved.length} dias salvos`} ${saveLocation}.`,
       );
+      } catch (error) {
+        if (error instanceof DataAccessError && error.status === 409)
+          setSaveConflict({ days: pending, message: error.message });
+        throw error;
+      }
     } catch (error) {
       setError(
         error instanceof Error
@@ -552,6 +565,35 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function compareSaved() {
+    if (!saveConflict || comparing) return;
+    setComparing(true);
+    setComparisonError("");
+    setComparison(null);
+    try {
+      const days = await readComparison(data, saveConflict.days);
+      setComparison({ days, readAt: new Date().toLocaleString("pt-BR") });
+    } catch {
+      setComparisonError("Não foi possível consultar os dias salvos. Suas edições continuam abertas.");
+    } finally {
+      setComparing(false);
+    }
+  }
+
+  async function copyOpenDay(date: string) {
+    const day = editor.days[date];
+    if (!day) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error();
+      await navigator.clipboard.writeText(day.entries.map((entry) =>
+        `Tarefa: ${entry.issue} | Duração: ${entry.duration} | Atividade: ${entry.activity} | Observação: ${entry.comment}`,
+      ).join("\n"));
+      setMessage(`Conteúdo de ${shortDate(date)} copiado.`);
+    } catch {
+      setComparisonError("Não foi possível copiar. Selecione o conteúdo para copiar manualmente.");
     }
   }
 
@@ -574,7 +616,7 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
     (date) => daySummary(editor.days[date]).invalid,
   );
   const blocked = loading || saving || loadFailed;
-  const canSave = dirtyCount > 0 && !blocked && !invalidDates.length;
+  const canSave = dirtyCount > 0 && !blocked && !comparing && !invalidDates.length;
   const selectedEnd = endDate(filters, today);
   const providerSwitchBlockedReason = providerSwitchBlockReason({
     saving,
@@ -1012,6 +1054,9 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
             )}
           </div>
         )}
+        {saveConflict && <SaveComparison conflict={saveConflict} editor={editor}
+          comparison={comparison} error={comparisonError} comparing={comparing}
+          saveLocation={saveLocation} onCompare={compareSaved} onCopy={copyOpenDay} />}
         <div className="days-caption">
           <span>
             {activeRange
