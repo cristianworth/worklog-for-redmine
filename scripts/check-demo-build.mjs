@@ -12,8 +12,9 @@ export function checkDemoBuild(folder, base = "/") {
   const root = resolve(folder);
   const artifact = files(root);
   const html = readFileSync(join(root, "index.html"), "utf8");
-  if (!html.includes("Content-Security-Policy") || !html.includes("connect-src &#39;none&#39;"))
-    throw new Error("The demo must block operational network connections.");
+  if (!html.includes("Content-Security-Policy") || !html.includes("connect-src &#39;none&#39;") ||
+    !html.includes("object-src &#39;none&#39;") || !html.includes("base-uri &#39;none&#39;"))
+    throw new Error("The demo must block operational network connections, objects and base URLs.");
   for (const file of artifact) {
     if (!/\.(?:html|js|css|svg)$/.test(file)) throw new Error(`Unexpected demo file: ${relative(root, file)}`);
     const source = readFileSync(file, "utf8");
@@ -21,7 +22,7 @@ export function checkDemoBuild(folder, base = "/") {
     if (file.endsWith(".svg") && (!/^<svg\b/.test(source) ||
       /<(?!\/?(?:svg|rect|path)\b)|\b(?:href|src|style|on\w+)\s*=|url\s*\(/i.test(source)))
       throw new Error(`Unexpected active SVG content: ${relative(root, file)}`);
-    if (/\/api\/|node:sqlite|http-data-access|REDMINE_API_KEY=|REDMINE_URL=|BEGIN (?:RSA |EC )?PRIVATE KEY/.test(source))
+    if (/\/api\/|node:sqlite|http-data-access|REDMINE_API_KEY=|REDMINE_URL=|BUSINESSMAP_API_KEY=|BUSINESSMAP_URL=|BEGIN (?:RSA |EC )?PRIVATE KEY/.test(source))
       throw new Error(`Forbidden local reference in demo artifact: ${relative(root, file)}`);
   }
   const references = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);

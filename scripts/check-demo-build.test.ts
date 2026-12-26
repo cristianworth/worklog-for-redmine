@@ -9,7 +9,7 @@ function fixture(base = "/", code = "export default 'fictional demo';") {
   const root = mkdtempSync(join(tmpdir(), "worklog-demo-audit-"));
   folders.push(root);
   mkdirSync(join(root, "assets"));
-  writeFileSync(join(root, "index.html"), `<meta http-equiv="Content-Security-Policy" content="connect-src &#39;none&#39;; form-action &#39;none&#39;"><script src="${base}assets/demo.js"></script>`);
+  writeFileSync(join(root, "index.html"), `<meta http-equiv="Content-Security-Policy" content="connect-src &#39;none&#39;; form-action &#39;none&#39;; object-src &#39;none&#39;; base-uri &#39;none&#39;"><script src="${base}assets/demo.js"></script>`);
   writeFileSync(join(root, "assets/demo.js"), code);
   return root;
 }
@@ -33,6 +33,15 @@ describe("static demo delivery audit", () => {
     const root = fixture();
     writeFileSync(join(root, "worklog.sqlite"), "synthetic private data");
     expect(() => checkDemoBuild(root)).toThrow("Unexpected demo file");
+  });
+  it.each(["BUSINESSMAP_API_KEY=", "BUSINESSMAP_URL="])("rejects %s in demo artifacts", (reference) => {
+    expect(() => checkDemoBuild(fixture("/", reference))).toThrow("Forbidden local reference");
+  });
+  it.each(["object-src", "base-uri"])("rejects a missing %s restriction", (directive) => {
+    const root = fixture();
+    const htmlPath = join(root, "index.html");
+    writeFileSync(htmlPath, readFileSync(htmlPath, "utf8").replace(`${directive} &#39;none&#39;`, ""));
+    expect(() => checkDemoBuild(root)).toThrow("The demo must block");
   });
   it("includes the passive brand and favicon under both deployment paths", () => {
     const mark = readFileSync(new URL("../src/client/assets/worklog-mark.svg", import.meta.url), "utf8");
