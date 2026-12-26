@@ -60,6 +60,18 @@ export function createApp(
   const batchService = createBatchService(store, submissionService);
   app.disable("x-powered-by");
   app.use((req, res, next) => {
+    res.set({
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": "frame-ancestors 'none'",
+    });
+    const isApi = /^\/api(?:\/|$)/i.test(req.path);
+    if (isApi) res.set("Cache-Control", "no-store");
+    if (isApi && req.get("sec-fetch-site")?.toLowerCase() === "cross-site") {
+      res.status(403).json({ error: "Origem não permitida." });
+      return;
+    }
     const hostname = req.hostname;
     if (!["localhost", "127.0.0.1", "[::1]"].includes(hostname)) {
       res

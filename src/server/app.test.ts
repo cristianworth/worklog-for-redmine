@@ -1,6 +1,6 @@
 import { type AddressInfo } from "node:net";
 import { type Server } from "node:http";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, handleErrors } from "./app";
 import { openDraftStore } from "./storage";
 
@@ -10,7 +10,9 @@ let base: string;
 beforeEach(async () => {
   store = openDraftStore(":memory:");
   const app = createApp(store);
+  app.get("/", (_req, res) => res.type("html").send("<html></html>"));
   app.use(handleErrors);
+  app.use((_req, res) => res.sendStatus(404));
   server = await new Promise<Server>((resolve) => {
     const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
   });
@@ -41,6 +43,49 @@ const put = (body: unknown, origin = base) =>
     headers: { "Content-Type": "application/json", Origin: origin },
     body: JSON.stringify(body),
   });
+
+describe("local HTTP security", () => {
+  it("sets security headers on API, page and rejected responses", async () => {
+    for (const [path, headers] of [
+      ["/api/days?from=2026-10-21&to=2026-10-21", {}],
+      ["/", {}],
+      ["/missing", {}],
+      ["/api/days", { "Sec-Fetch-Site": "cross-site" }],
+    ] as const) {
+      const response = await fetch(`${base}${path}`, { headers });
+      expect(response.headers.get("x-frame-options")).toBe("DENY");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+      if (path.startsWith("/api/")) expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+  });
+
+  it("blocks cross-site reads and writes before reaching storage", async () => {
+    const read = vi.spyOn(store, "read");
+    const cases = [
+      { path: "/api/days?from=2026-10-21&to=2026-10-21", method: "GET" },
+      { path: "/api/provider/issues/1?refresh=1", method: "GET" },
+      { path: "/api/provider/check", method: "POST" },
+      { path: "/api/days/2026-10-21", method: "PUT" },
+    ];
+    for (const { path, method } of cases) {
+      const response = await fetch(`${base}${path}`, {
+        method, headers: { "Sec-Fetch-Site": "CrOsS-SiTe" },
+      });
+      expect(response.status).toBe(403);
+    }
+    expect(read).not.toHaveBeenCalled();
+    expect(store.read(day.date).revision).toBe(0);
+  });
+
+  it("accepts same-origin and clients without fetch metadata", async () => {
+    for (const headers of [{ "Sec-Fetch-Site": "same-origin" }, {}] as Record<string, string>[]) {
+      const response = await fetch(`${base}/api/days/2026-10-21`, { headers });
+      expect(response.status).toBe(200);
+    }
+  });
+});
 
 describe("draft persistence through the local API", () => {
   it("saves and reads a draft through JSON with its revision", async () => {
