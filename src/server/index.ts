@@ -52,6 +52,7 @@ if (process.argv.includes("--dev")) {
   app.get("/", (_req, res) => res.sendFile(join(root, "dist", "index.html")));
 }
 app.use(handleErrors);
+app.use((_req, res) => res.sendStatus(404));
 server.listen(port, "127.0.0.1", () => {
   console.log(`Worklog: http://127.0.0.1:${port}`);
 });
