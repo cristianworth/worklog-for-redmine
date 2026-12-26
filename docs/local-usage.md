@@ -8,6 +8,18 @@ No Windows, o [Worklog.exe](windows-launcher.md) prepara dependências/build qua
 
 Uma instalação nova começa sem exemplos e com catálogo vazio. O Node abre `data/worklog.sqlite`, criando o arquivo somente se necessário. Reiniciar reutiliza os dados. O período, os dias ocultos e a ordem de exibição das datas são preferências do navegador (separadas da demo); rascunhos, modelo, catálogo e recibos ficam no SQLite. Faça backup com o serviço parado e preserve os recibos junto dos rascunhos. Não troque o banco por uma cópia antiga enquanto a aplicação estiver aberta.
 
+### Cópia e recuperação isolada do SQLite
+
+Ao trocar de máquina ou recuperar uma instalação local, copie o arquivo `data/worklog.sqlite` apenas depois de **parar o serviço** (ou fechar o store / gerar um backup consistente): copiar somente o `.sqlite` com o processo em execução pode perder dados gravados em arquivos WAL/SHM pendentes.
+
+Antes de apontar o serviço para uma cópia candidata, valide o arquivo em modo somente leitura — `openDraftStore` abre o banco em leitura/escrita e cria tabelas se não existirem, então um caminho ausente ou errado criaria silenciosamente um banco vazio:
+
+1. Confirme que o arquivo existe e tem tamanho maior que zero.
+2. Abra o arquivo em modo somente leitura (`readOnly: true`) e execute `PRAGMA quick_check`, exigindo retorno `ok`.
+3. Verifique a presença das tabelas principais (`draft_days`, `day_template`, `activity_catalog`, `submission_records` e `submission_batches`).
+4. Confira a data da cópia antes de retomar o uso: uma cópia antiga pode não conter recibos recentes e levar a reenvio duplicado.
+5. Mantenha a primeira abertura de conferência isolada dos provedores remotos (sem credenciais ou disparo de envio) até confirmar rascunhos, modelo, catálogo, recibos e lotes interrompidos.
+
 Para consultar e enviar horas, copie `.env.example` para `.env`. Por padrão (`WORKLOG_PROVIDER=redmine`), preencha `REDMINE_URL` (HTTPS, preservando eventual subdiretório) e `REDMINE_API_KEY`, se necessário. Para usar o **Businessmap (API REST v2)**, defina `WORKLOG_PROVIDER=businessmap`, `BUSINESSMAP_URL` (HTTPS da sua conta) e `BUSINESSMAP_API_KEY`. Reinicie após editar: variáveis do processo prevalecem sobre `.env`. A chave só é lida pelo backend; nunca use variáveis `VITE_` para credenciais.
 
 Cada provedor mantém seu próprio catálogo de atividades no SQLite e recibos isolados por provedor, instância e conta (`scope`), preservando lançamentos históricos do Redmine sem colisão. No Businessmap, a duração em minutos é convertida para segundos no envio, observações são validadas até 1000 caracteres sem truncamento silencioso e a exclusão remota permanece desabilitada nesta versão. [ADR 001 — Multi-provedor](adr-001-multi-provider.md).
