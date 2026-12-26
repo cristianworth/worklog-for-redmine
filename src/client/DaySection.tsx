@@ -152,7 +152,7 @@ export function DaySection({
       }}>
         <span className="day-date-stamp" aria-hidden="true">{day.date.slice(-2)}</span>
         <div className="day-name">
-          <h2>
+          <h2 id={`day-heading-${day.date}`} tabIndex={-1}>
             {dayLabel(day.date)} <span>{description}</span>
           </h2>
           <span className="day-status">

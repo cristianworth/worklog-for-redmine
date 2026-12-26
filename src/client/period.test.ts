@@ -13,6 +13,7 @@ import {
   restoreHiddenDates,
   changeEndMode,
   normalizePeriod,
+  planShowPending,
 } from "./period";
 
 describe("calendar period", () => {
@@ -153,5 +154,27 @@ describe("predictable end-mode transitions", () => {
         "2026-10-22",
       ),
     ).toThrow();
+  });
+  it("plans dirty-day reveal without mutating hiddenDates and targets a visible heading", () => {
+    const hidden = ["2026-10-20"];
+    const snapshot = [...hidden];
+    const descPlan = planShowPending(["2026-10-22", "2026-10-20"], hidden, "desc");
+    expect(descPlan).toEqual({
+      period: { from: "2026-10-20", to: "2026-10-22", endMode: "fixed" },
+      hasHiddenDirty: true,
+      focusDate: "2026-10-22",
+    });
+    expect(hidden).toEqual(snapshot);
+
+    const ascPlan = planShowPending(["2026-10-22", "2026-10-20"], hidden, "asc");
+    expect(ascPlan?.focusDate).toBe("2026-10-20");
+    expect(hidden).toEqual(snapshot);
+
+    expect(planShowPending(["2026-10-22"], hidden, "desc")).toEqual({
+      period: { from: "2026-10-22", to: "2026-10-22", endMode: "fixed" },
+      hasHiddenDirty: false,
+      focusDate: "2026-10-22",
+    });
+    expect(planShowPending([], hidden, "desc")).toBeNull();
   });
 });
