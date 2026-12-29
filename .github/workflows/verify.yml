@@ -23,12 +23,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
-      - run: npm test
-      - run: npm run build
-      - run: npm run build:demo
-      - run: npm run check:demo
-      - run: npm run build:pages
-      - run: npm run check:demo -- /worklog-for-redmine/
+      - run: npm run verify
       - name: Upload verified demo
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'cristianworth/worklog-for-redmine'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5

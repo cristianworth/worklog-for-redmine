@@ -64,5 +64,5 @@
 
 - Credentials and Redmine communication belong in Node. Never expose secrets through VITE variables, the browser or logs; browser login is not Node authentication.
 - TLS verification stays enabled by default. The previously authorized private-server exception is opt-in via `REDMINE_ALLOW_INVALID_CERTIFICATE=true`, limited to the configured HTTPS origin (chain/name/dates), visibly identified and never global. Never follow redirects with credentials.
-- Run `npm test`, local build, root demo build/audit, and Pages build/audit for changes affecting delivery. CI repeats them. Do not open the usage database to run checks. See CONTRIBUTING.md and SECURITY.md.
+- Run `npm run verify` (tests, local build, root demo build/audit, and Pages build/audit) for changes affecting delivery; CI repeats it. Do not open the usage database to run checks. See CONTRIBUTING.md and SECURITY.md.
 - Before publishing, review staged files and the static artifact for private material. Keep the Pages build path and app/demo links consistent. PRs/forks must not deploy to the original destination. Confirm remote CI/deploy and public URL before claiming the site is live.
