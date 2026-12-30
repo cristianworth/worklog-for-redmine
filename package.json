@@ -17,7 +17,8 @@
     "start": "tsx src/server/index.ts",
     "launcher:build": "node scripts/build-launcher.mjs",
     "launcher:check": "node scripts/check-launcher.mjs",
-    "test": "vitest run"
+    "test": "node ./node_modules/vitest/vitest.mjs run",
+    "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
     "express": "^5.3.0",

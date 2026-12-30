@@ -6,7 +6,7 @@ Thanks for helping improve Worklog for Redmine. Start with the [README](README.m
 
 Use Node.js 24.20 or newer within 24.x and `npm ci`. No API key or private database is required to run the tests or demo. For UI work, prefer `npm run build:demo` and `npm run preview:demo` with the fictional examples.
 
-Run the checks from the README before a pull request. The Pages build has a different base path; check it even if the root demo preview works. Manually verify changed interactions, including keyboard use and a narrow viewport. The test suite uses Vitest; BDD/Cucumber and tests that only mirror implementation are not required.
+Run `npm run verify` before a pull request; it runs the tests, local build, root demo build/audit and Pages build/audit with its different base path. Manually verify changed interactions, including keyboard use and a narrow viewport. The test suite uses Vitest; BDD/Cucumber and tests that only mirror implementation are not required.
 
 For presentation changes, follow the [interface guide](docs/interface.md): shared color tokens, coordinated weekday colors, passive SVG brand, local font fallbacks and fictional screenshot data. Keep day grouping separate from receipt status and verify both root and Pages asset paths.
 
