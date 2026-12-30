@@ -128,4 +128,10 @@ describe("default day disclosure", () => {
     expect(render({ collapsed: false })).toContain('aria-label="Recolher tarefas de 21/10/2026"');
     expect(render({ collapsed: true, submissions: {} })).toContain('aria-label="Expandir tarefas de 21/10/2026"');
   });
+  it("exposes a focusable heading target for locating revealed hidden or dirty days", async () => {
+    const { render } = await fixture();
+    const html = render({ hiddenDay: true, submissions: {} });
+    expect(html).toContain('id="day-heading-2026-10-21"');
+    expect(html).toContain('tabindex="-1"');
+  });
 });

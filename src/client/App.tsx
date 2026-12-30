@@ -41,6 +41,7 @@ import {
   dateOrderStorageKey,
   orderDates,
   parseStoredDateOrder,
+  planShowPending,
   restorePeriod,
   restoreHiddenDates,
   shortDate,
@@ -119,7 +120,9 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   });
   const shownDates = visibleDates.filter((date) => !hiddenDates.includes(date));
   const [showHiddenDays, setShowHiddenDays] = useState(false);
+  const [hiddenPendingNotice, setHiddenPendingNotice] = useState(false);
   const focusAfterVisibilityChange = useRef<string | null>(null);
+  const pendingFocusDate = useRef<string | null>(null);
   const [dayCollapseOverrides, setDayCollapseOverrides] = useState<Partial<Record<string, boolean>>>({});
   const [activeRange, setActiveRange] = useState<{
     from: string;
@@ -461,6 +464,19 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   }, [hiddenDates, hiddenStorageKey]);
 
   useEffect(() => {
+    const targetDate = pendingFocusDate.current;
+    if (!targetDate || loading) return;
+    if (!visibleDates.includes(targetDate)) return;
+    if (hiddenDates.includes(targetDate) && !showHiddenDays) return;
+    const target = document.getElementById(`day-heading-${targetDate}`);
+    if (target) {
+      target.focus();
+      target.scrollIntoView?.({ block: "nearest" });
+      pendingFocusDate.current = null;
+    }
+  }, [visibleDates, hiddenDates, showHiddenDays, loading]);
+
+  useEffect(() => {
     try { localStorage.setItem(orderStorageKey, JSON.stringify(dateOrder)); }
     catch { setPreferenceNotice("O navegador não permitiu lembrar a ordem das datas. Os rascunhos não foram alterados."); }
   }, [dateOrder, orderStorageKey]);
@@ -598,14 +614,16 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
   }
 
   function showPending() {
-    const dates = [...editor.dirtyDates].sort();
-    setHiddenDates((current) => current.filter((date) => !dates.includes(date)));
-    const next: PeriodPreference = {
-      from: dates[0],
-      to: dates[dates.length - 1],
-      endMode: "fixed",
-    };
-    setFilters(next);
+    const plan = planShowPending(editor.dirtyDates, hiddenDates, dateOrder);
+    if (!plan) return;
+    setFilters(plan.period);
+    if (plan.hasHiddenDirty) {
+      setShowHiddenDays(true);
+      setHiddenPendingNotice(true);
+    } else {
+      setHiddenPendingNotice(false);
+    }
+    pendingFocusDate.current = plan.focusDate;
   }
 
   const dirtyCount = editor.dirtyDates.length;
@@ -1021,12 +1039,21 @@ function WorklogApp({ resetPeriod, onDemoRestored }: {
             </button>
           </div>
         )}
+        {hiddenPendingNotice &&
+          showHiddenDays &&
+          editor.dirtyDates.some((date) => hiddenDates.includes(date)) && (
+            <p className="notice" role="status">
+              Dias ocultados foram exibidos apenas nesta visualização e continuam fora do envio. Use <strong>Restaurar dia</strong> no cartão se precisar editar ou corrigir campos.
+            </p>
+          )}
         {invalidDates.length > 0 && (
           <div className="error-banner" role="alert">
             <AlertCircle size={17} aria-hidden="true" />
             <span>
               Revise as durações em {invalidDates.map(shortDate).join(", ")}{" "}
               antes de salvar.
+              {invalidDates.some((date) => hiddenDates.includes(date)) &&
+                " Use Restaurar dia para editar dias ocultos."}
             </span>
             {hiddenCount > 0 && (
               <button

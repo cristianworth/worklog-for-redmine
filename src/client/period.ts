@@ -118,6 +118,32 @@ export function restorePeriod(
 
 export const shortDate = (date: string): string =>
   date.split("-").reverse().join("/");
+
+export interface DirtyRevealPlan {
+  period: PeriodPreference;
+  hasHiddenDirty: boolean;
+  focusDate: string | null;
+}
+
+export function planShowPending(
+  dirtyDates: readonly string[],
+  hiddenDates: readonly string[],
+  dateOrder: DateSortOrder = "desc",
+): DirtyRevealPlan | null {
+  if (!dirtyDates.length) return null;
+  const sorted = [...dirtyDates].sort();
+  const hasHiddenDirty = sorted.some((date) => hiddenDates.includes(date));
+  const ordered = orderDates(sorted, dateOrder);
+  return {
+    period: {
+      from: sorted[0],
+      to: sorted[sorted.length - 1],
+      endMode: "fixed",
+    },
+    hasHiddenDirty,
+    focusDate: ordered[0] ?? null,
+  };
+}
 export const dayLabel = (date: string): string =>
   new Intl.DateTimeFormat("pt-BR", {
     weekday: "long",
