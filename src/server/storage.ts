@@ -332,6 +332,8 @@ export function openDraftStore(filename: string) {
       state: SubmissionState;
       remoteCreatedAt?: string | null;
       remoteId: number | null;
+      verification?: SubmissionRecord["verification"];
+      verificationMismatches?: string[] | null;
       message: string;
     },
   ): SubmissionRecord {
@@ -352,9 +354,18 @@ export function openDraftStore(filename: string) {
       lastCheckedAt: ["confirmed", "existing"].includes(result.state)
         ? now
         : record.lastCheckedAt,
-      verification: ["confirmed", "existing"].includes(result.state)
-        ? "matched"
-        : record.verification,
+      verification:
+        result.verification !== undefined
+          ? result.verification
+          : ["confirmed", "existing"].includes(result.state)
+            ? "matched"
+            : record.verification,
+      verificationMismatches:
+        result.verificationMismatches !== undefined
+          ? result.verificationMismatches
+          : ["confirmed", "existing"].includes(result.state) && !result.verification
+            ? null
+            : record.verificationMismatches,
       origin: result.state === "existing" ? "existing" : record.origin,
     };
     db.prepare(
@@ -368,6 +379,7 @@ export function openDraftStore(filename: string) {
     check: {
       result: "matched" | "missing" | "different" | "unavailable";
       createdAt: string | null;
+      mismatches?: string[];
     },
   ): SubmissionRecord {
     const row = db.prepare("SELECT details FROM submission_records WHERE id = ?").get(id);
@@ -380,19 +392,21 @@ export function openDraftStore(filename: string) {
     const now = new Date().toISOString();
     const providerLabel =
       record.snapshot.provider === "businessmap" ? "Businessmap" : "Redmine";
+    const mismatchList = check.mismatches?.length ? check.mismatches : null;
     const messages = {
       matched:
         `Lançamento conferido no ${providerLabel}. Os campos correspondem; nenhum envio foi realizado.`,
       missing:
         "O registro não foi encontrado ou está oculto para esta conta. A confirmação original foi preservada; o reenvio continua bloqueado.",
       different:
-        `Os campos atuais no ${providerLabel} divergem do recibo original. Confira manualmente; o reenvio continua bloqueado.`,
+        `Os campos atuais no ${providerLabel} divergem do recibo original${mismatchList ? ` (${mismatchList.join(", ")})` : ""}. Confira manualmente; o reenvio continua bloqueado.`,
       unavailable:
         "Não foi possível concluir a conferência. A confirmação original foi preservada; o reenvio continua bloqueado.",
     };
     const next: SubmissionRecord = {
       ...record,
       verification: check.result,
+      verificationMismatches: check.result === "different" ? mismatchList : null,
       remoteCreatedAt:
         record.remoteCreatedAt ??
         (check.result === "matched" ? receiptTimestamp(check.createdAt) : null),

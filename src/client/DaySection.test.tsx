@@ -128,4 +128,24 @@ describe("default day disclosure", () => {
     expect(render({ collapsed: false })).toContain('aria-label="Recolher tarefas de 21/10/2026"');
     expect(render({ collapsed: true, submissions: {} })).toContain('aria-label="Expandir tarefas de 21/10/2026"');
   });
+  it("shows an already-appropriated remoteId with diverged fields without treating the row as pending", async () => {
+    const { props, render } = await fixture();
+    const records = Object.entries(props.submissions);
+    const diverged = {
+      ...props.submissions,
+      [records[0][0]]: {
+        ...records[0][1],
+        state: "existing" as const,
+        remoteId: 9992,
+        verification: "different" as const,
+        verificationMismatches: ["duração", "observação"],
+      },
+    };
+    const html = render({ submissions: diverged });
+    expect(html).toContain("Apropriada com divergência");
+    expect(html).toContain("#9992");
+    expect(html).toContain("Divergência em: duração, observação");
+    expect(html).toContain("1 apropriadas · 1 a conferir");
+    expect(html).not.toContain("1 pendentes");
+  });
 });

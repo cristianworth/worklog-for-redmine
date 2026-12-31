@@ -46,6 +46,7 @@ export interface SubmissionRecord {
   remoteCreatedAt?: string | null;
   lastCheckedAt?: string | null;
   verification?: "matched" | "missing" | "different" | "unavailable" | null;
+  verificationMismatches?: string[] | null;
   origin?: "submitted" | "existing" | "imported";
   importedAt?: string | null;
   importSource?: string;
@@ -92,25 +93,51 @@ export function submissionDraft(day: DraftDay, entryId: string): Draft {
     throw new Error("Preencha a atividade antes de enviar.");
   return entry;
 }
+function normalizeComment(value: string): string {
+  return value.replace(/\r\n?/g, "\n").trim();
+}
+function parseRemoteHours(value: unknown): number {
+  if (typeof value === "number") return value;
+  if (typeof value !== "string") return NaN;
+  const normalized = value.trim().replace(",", ".");
+  return normalized ? Number(normalized) : NaN;
+}
+export function timeEntryMismatches(
+  entry: any,
+  snapshot: SubmissionSnapshot,
+): string[] {
+  if (!entry || typeof entry !== "object") {
+    return ["tarefa", "projeto", "usuário", "atividade", "data", "duração", "observação"];
+  }
+  const mismatches: string[] = [];
+  if (Number(entry.issue?.id) !== snapshot.issueId) mismatches.push("tarefa");
+  if (Number(entry.project?.id) !== snapshot.projectId) mismatches.push("projeto");
+  if (Number(entry.user?.id) !== snapshot.userId) mismatches.push("usuário");
+  if (Number(entry.activity?.id) !== snapshot.activityId) mismatches.push("atividade");
+  if (
+    typeof entry.spent_on !== "string" ||
+    entry.spent_on.trim().slice(0, 10) !== snapshot.date
+  )
+    mismatches.push("data");
+  const hours = parseRemoteHours(entry.hours);
+  if (!Number.isFinite(hours) || Math.round(hours * 60) !== snapshot.minutes)
+    mismatches.push("duração");
+  if (
+    typeof entry.comments !== "string" ||
+    normalizeComment(entry.comments) !== normalizeComment(snapshot.comment)
+  )
+    mismatches.push("observação");
+  return mismatches;
+}
 export function matchesTimeEntry(
   entry: any,
   snapshot: SubmissionSnapshot,
 ): boolean {
-  const hours = Number(entry?.hours);
   return (
     !!entry &&
-    (typeof entry.hours === "number" ||
-      (typeof entry.hours === "string" && !!entry.hours.trim())) &&
     Number.isSafeInteger(entry.id) &&
     entry.id > 0 &&
-    entry.issue?.id === snapshot.issueId &&
-    entry.project?.id === snapshot.projectId &&
-    entry.user?.id === snapshot.userId &&
-    entry.activity?.id === snapshot.activityId &&
-    entry.spent_on === snapshot.date &&
-    entry.comments === snapshot.comment &&
-    Number.isFinite(hours) &&
-    Math.round(hours * 60) === snapshot.minutes
+    timeEntryMismatches(entry, snapshot).length === 0
   );
 }
 

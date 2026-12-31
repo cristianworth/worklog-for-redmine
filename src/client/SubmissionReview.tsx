@@ -205,7 +205,9 @@ export function SubmissionReview({
           >
             <strong>
               {hasVerificationProblem(record!)
-                ? "Apropriação a conferir"
+                ? record?.verification === "different" && record?.remoteId
+                  ? "Apropriada com divergência"
+                  : "Apropriação a conferir"
                 : (record?.simulated ? demoSubmissionLabel : submissionLabel)[record!.state]}
               {record?.remoteId ? ` · #${record.remoteId}` : ""}
             </strong>

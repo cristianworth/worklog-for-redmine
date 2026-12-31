@@ -10,6 +10,7 @@ import { createSubmissionService } from "./submissions";
 import { createApp, handleErrors } from "./app";
 import {
   matchesTimeEntry,
+  timeEntryMismatches,
   type SubmissionSnapshot,
 } from "../shared/submissions";
 import { parseDuration } from "../shared/worklogs";
@@ -533,6 +534,23 @@ describe("matching persisted remote results", () => {
       comments: s.comment,
     };
     expect(matchesTimeEntry(remote, s)).toBe(true);
+    expect(
+      matchesTimeEntry(
+        {
+          ...remote,
+          comments: "  Synthetic\r\n",
+          hours: " 0,02 ",
+          spent_on: `${date}T00:00:00Z`,
+        },
+        s,
+      ),
+    ).toBe(true);
+    expect(
+      timeEntryMismatches(
+        { ...remote, hours: 1.5, comments: "Different" },
+        s,
+      ),
+    ).toEqual(["duração", "observação"]);
     for (const changed of [
       { ...remote, user: { id: 8 } },
       { ...remote, activity: { id: 202 } },
@@ -540,6 +558,37 @@ describe("matching persisted remote results", () => {
       { ...remote, comments: "Different" },
     ])
       expect(matchesTimeEntry(changed, s)).toBe(false);
+  });
+  it("reconciles an uncertain entry with remoteId #9992 when Redmine only normalized comments and reports diverged fields when different", async () => {
+    const t = setup();
+    t.client.createTimeEntry = async () => ({
+      state: "uncertain",
+      remoteId: 9992,
+      message: "Lost confirmation after 201.",
+    });
+    const review = await t.service.prepare(date, entry.id, t.day.revision);
+    const uncertain = await t.service.send(review.id);
+    expect(uncertain).toMatchObject({ state: "uncertain", remoteId: 9992 });
+
+    t.client.inspectTimeEntry = async () => ({
+      result: "different",
+      createdAt: "2026-10-19T12:00:00.000Z",
+      mismatches: ["duração", "observação"],
+    });
+    const diverged = await t.service.reconcile(review.id);
+    expect(diverged).toMatchObject({
+      state: "existing",
+      remoteId: 9992,
+      verification: "different",
+      verificationMismatches: ["duração", "observação"],
+    });
+    expect(diverged.message).toContain("#9992");
+    expect(diverged.message).toContain("duração, observação");
+    expect(await t.service.prepare(date, entry.id, t.day.revision)).toMatchObject({
+      id: review.id,
+      state: "existing",
+      remoteId: 9992,
+    });
   });
 });
 describe("local submission API", () => {

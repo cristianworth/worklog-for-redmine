@@ -32,7 +32,9 @@ export function ReceiptBadge({ record }: { record?: SubmissionRecord }) {
   const label = receipt?.simulated && complete
     ? receipt.state === "existing" ? "Simulação existente" : "Simulado"
     : problem
-    ? "Apropriação a conferir"
+    ? receipt?.verification === "different" && receipt?.remoteId
+      ? "Apropriada com divergência"
+      : "Apropriação a conferir"
     : receipt?.state === "existing"
       ? "Já apropriado no Redmine"
       : complete
@@ -78,6 +80,9 @@ export function ReceiptBadge({ record }: { record?: SubmissionRecord }) {
       {problem && creation && (
         <small>Confirmação original: {formatReceiptDate(creation)}</small>
       )}
+      {receipt?.verification === "different" && receipt.verificationMismatches?.length ? (
+        <small>Divergência em: {receipt.verificationMismatches.join(", ")}</small>
+      ) : null}
       {receipt?.origin === "imported" && (
         <small>Histórico confirmado incorporado</small>
       )}
