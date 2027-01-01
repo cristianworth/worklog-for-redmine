@@ -538,7 +538,10 @@ describe("matching persisted remote results", () => {
       matchesTimeEntry(
         {
           ...remote,
-          comments: "  Synthetic\r\n",
+          project: { id: 999 },
+          activity: { id: 202 },
+          user: undefined,
+          comments: "  Synthetic  ; \r\n",
           hours: " 0,02 ",
           spent_on: `${date}T00:00:00Z`,
         },
@@ -552,12 +555,48 @@ describe("matching persisted remote results", () => {
       ),
     ).toEqual(["duração", "observação"]);
     for (const changed of [
+      { ...remote, issue: { id: 99 } },
       { ...remote, user: { id: 8 } },
-      { ...remote, activity: { id: 202 } },
+      { ...remote, spent_on: "2026-10-20" },
       { ...remote, hours: null },
       { ...remote, comments: "Different" },
     ])
       expect(matchesTimeEntry(changed, s)).toBe(false);
+  });
+  it("marks an uncertain entry with remoteId #9992 as confirmed when activity, project, and trailing punctuation differ", async () => {
+    const t = setup();
+    t.client.createTimeEntry = async () => ({
+      state: "uncertain",
+      remoteId: 9992,
+      message: "Lost confirmation after 201.",
+    });
+    const review = await t.service.prepare(date, entry.id, t.day.revision);
+    const uncertain = await t.service.send(review.id);
+    expect(uncertain).toMatchObject({ state: "uncertain", remoteId: 9992 });
+
+    t.rows.push({
+      id: 9992,
+      issue: { id: 1001 },
+      project: { id: 999 },
+      user: { id: 7 },
+      activity: { id: 999 },
+      spent_on: date,
+      hours: 0.5,
+      comments: `  ${entry.comment}  ; `,
+      created_on: "2026-10-19T12:00:00Z",
+    });
+    const confirmed = await t.service.reconcile(review.id);
+    expect(confirmed).toMatchObject({
+      state: "confirmed",
+      remoteId: 9992,
+      verification: "matched",
+      verificationMismatches: null,
+    });
+    expect(await t.service.prepare(date, entry.id, t.day.revision)).toMatchObject({
+      id: review.id,
+      state: "confirmed",
+      remoteId: 9992,
+    });
   });
   it("reconciles an uncertain entry with remoteId #9992 when Redmine only normalized comments and reports diverged fields when different", async () => {
     const t = setup();

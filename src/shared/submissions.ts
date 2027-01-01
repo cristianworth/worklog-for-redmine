@@ -94,7 +94,11 @@ export function submissionDraft(day: DraftDay, entryId: string): Draft {
   return entry;
 }
 function normalizeComment(value: string): string {
-  return value.replace(/\r\n?/g, "\n").trim();
+  return value
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[;.,:]+$/, "")
+    .trim();
 }
 function parseRemoteHours(value: unknown): number {
   if (typeof value === "number") return value;
@@ -107,13 +111,16 @@ export function timeEntryMismatches(
   snapshot: SubmissionSnapshot,
 ): string[] {
   if (!entry || typeof entry !== "object") {
-    return ["tarefa", "projeto", "usuário", "atividade", "data", "duração", "observação"];
+    return ["tarefa", "usuário", "data", "duração", "observação"];
   }
   const mismatches: string[] = [];
   if (Number(entry.issue?.id) !== snapshot.issueId) mismatches.push("tarefa");
-  if (Number(entry.project?.id) !== snapshot.projectId) mismatches.push("projeto");
-  if (Number(entry.user?.id) !== snapshot.userId) mismatches.push("usuário");
-  if (Number(entry.activity?.id) !== snapshot.activityId) mismatches.push("atividade");
+  if (
+    entry.user?.id !== undefined &&
+    entry.user?.id !== null &&
+    Number(entry.user.id) !== snapshot.userId
+  )
+    mismatches.push("usuário");
   if (
     typeof entry.spent_on !== "string" ||
     entry.spent_on.trim().slice(0, 10) !== snapshot.date

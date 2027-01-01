@@ -148,4 +148,24 @@ describe("default day disclosure", () => {
     expect(html).toContain("1 apropriadas · 1 a conferir");
     expect(html).not.toContain("1 pendentes");
   });
+  it("renders a reconciled remoteId #9992 with matched verification as green Apropriado", async () => {
+    const { props, render } = await fixture();
+    const records = Object.entries(props.submissions);
+    const reconciled = {
+      ...props.submissions,
+      [records[0][0]]: {
+        ...records[0][1],
+        simulated: false,
+        state: "confirmed" as const,
+        remoteId: 9992,
+        verification: "matched" as const,
+        verificationMismatches: null,
+      },
+    };
+    const html = render({ submissions: reconciled });
+    expect(html).toContain("receipt-complete");
+    expect(html).toContain("Apropriado");
+    expect(html).toContain("#9992");
+    expect(html).toContain("2 de 2 apropriadas");
+  });
 });
