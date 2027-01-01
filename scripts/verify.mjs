@@ -4,6 +4,7 @@ const isWindows = process.platform === "win32";
 
 const steps = [
   ["test", ["test"]],
+  ["check:comparison", ["run", "check:comparison"]],
   ["build", ["run", "build"]],
   ["build:demo", ["run", "build:demo"]],
   ["check:demo", ["run", "check:demo"]],

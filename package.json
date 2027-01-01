@@ -18,6 +18,7 @@
     "launcher:build": "node scripts/build-launcher.mjs",
     "launcher:check": "node scripts/check-launcher.mjs",
     "test": "node ./node_modules/vitest/vitest.mjs run",
+    "check:comparison": "node scripts/check-canonical-comparison.mjs",
     "verify": "node scripts/verify.mjs"
   },
   "dependencies": {

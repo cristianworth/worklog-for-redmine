@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  businessmapTimeEntryMismatches,
   receiptTimestamp,
   type SubmissionSnapshot,
 } from "../shared/submissions";
@@ -148,14 +149,7 @@ export function matchesBusinessmapTimeEntry(
   return (
     !!entry &&
     positiveId(entry.logged_time_id) &&
-    entry.card_id === snapshot.issueId &&
-    entry.user_id === snapshot.userId &&
-    entry.date === snapshot.date &&
-    Number.isSafeInteger(entry.time) &&
-    entry.time === snapshot.minutes * 60 &&
-    entry.category_id === snapshot.activityId &&
-    typeof entry.comment === "string" &&
-    entry.comment === snapshot.comment
+    businessmapTimeEntryMismatches(entry, snapshot).length === 0
   );
 }
 
@@ -677,11 +671,11 @@ export function createBusinessmapClient(
             "invalid_response",
             "A resposta não confirmou o registro consultado no Businessmap.",
           );
+        const mismatches = businessmapTimeEntryMismatches(entry, snapshot);
         return {
-          result: matchesBusinessmapTimeEntry(entry, snapshot)
-            ? "matched"
-            : "different",
+          result: mismatches.length === 0 ? "matched" : "different",
           createdAt: businessmapTimestamp(entry.logged_at),
+          ...(mismatches.length ? { mismatches } : {}),
         };
       } catch (error) {
         if (error instanceof BusinessmapError && error.code === "not_found")
