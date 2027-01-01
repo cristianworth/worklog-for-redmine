@@ -29,6 +29,8 @@ export function ReceiptBadge({ record }: { record?: SubmissionRecord }) {
   const checking =
     problem || (!!receipt?.deletion && receipt.state !== "deleted") || receipt?.state === "sending" || receipt?.state === "uncertain";
   const rejected = receipt?.state === "rejected";
+  const providerName =
+    receipt?.snapshot.provider === "businessmap" ? "Businessmap" : "Redmine";
   const label = receipt?.simulated && complete
     ? receipt.state === "existing" ? "Simulação existente" : "Simulado"
     : problem
@@ -36,7 +38,7 @@ export function ReceiptBadge({ record }: { record?: SubmissionRecord }) {
       ? "Apropriada com divergência"
       : "Apropriação a conferir"
     : receipt?.state === "existing"
-      ? "Já apropriado no Redmine"
+      ? `Já apropriado no ${providerName}`
       : complete
         ? "Apropriado"
         : receipt?.state === "sending"

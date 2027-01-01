@@ -93,6 +93,13 @@ export function submissionDraft(day: DraftDay, entryId: string): Draft {
     throw new Error("Preencha a atividade antes de enviar.");
   return entry;
 }
+const CANONICAL_TIME_ENTRY_MISMATCHES = [
+  "tarefa",
+  "usuário",
+  "data",
+  "duração",
+  "observação",
+] as const;
 function normalizeComment(value: string): string {
   return value
     .replace(/\s+/g, " ")
@@ -106,35 +113,109 @@ function parseRemoteHours(value: unknown): number {
   const normalized = value.trim().replace(",", ".");
   return normalized ? Number(normalized) : NaN;
 }
+export interface CanonicalTimeEntryFields {
+  issueId: unknown;
+  date: unknown;
+  minutes: unknown;
+  comment: unknown;
+  userId?: unknown;
+  activityId?: unknown;
+}
+/**
+ * Single comparison rule shared by every time-tracking provider. Providers only
+ * map their remote payload into canonical fields; normalization and mismatch
+ * labels live here so Redmine and Businessmap cannot drift apart.
+ */
+export function canonicalTimeEntryMismatches(
+  fields: CanonicalTimeEntryFields,
+  snapshot: SubmissionSnapshot,
+): string[] {
+  if (!fields || typeof fields !== "object")
+    return [...CANONICAL_TIME_ENTRY_MISMATCHES];
+  const mismatches: string[] = [];
+  if (Number(fields.issueId) !== snapshot.issueId) mismatches.push("tarefa");
+  if ("userId" in fields && Number(fields.userId) !== snapshot.userId)
+    mismatches.push("usuário");
+  if (
+    typeof fields.date !== "string" ||
+    fields.date.trim().slice(0, 10) !== snapshot.date
+  )
+    mismatches.push("data");
+  if (
+    typeof fields.minutes !== "number" ||
+    !Number.isInteger(fields.minutes) ||
+    fields.minutes !== snapshot.minutes
+  )
+    mismatches.push("duração");
+  if (
+    typeof fields.comment !== "string" ||
+    normalizeComment(fields.comment) !== normalizeComment(snapshot.comment)
+  )
+    mismatches.push("observação");
+  if (
+    "activityId" in fields &&
+    Number(fields.activityId) !== snapshot.activityId
+  )
+    mismatches.push("atividade");
+  return mismatches;
+}
+function canonicalRedmineTimeEntry(
+  entry: any,
+): CanonicalTimeEntryFields | null {
+  if (!entry || typeof entry !== "object") return null;
+  const hours = parseRemoteHours(entry.hours);
+  return {
+    issueId: entry.issue?.id,
+    ...(entry.user?.id !== undefined && entry.user?.id !== null
+      ? { userId: entry.user.id }
+      : {}),
+    date: entry.spent_on,
+    minutes: Number.isFinite(hours) ? Math.round(hours * 60) : NaN,
+    comment: entry.comments,
+  };
+}
+function canonicalBusinessmapTimeEntry(
+  entry: any,
+): CanonicalTimeEntryFields | null {
+  if (!entry || typeof entry !== "object") return null;
+  const issueId =
+    typeof entry.card_id === "number" &&
+    Number.isSafeInteger(entry.card_id) &&
+    entry.card_id > 0
+      ? entry.card_id
+      : undefined;
+  const minutes =
+    typeof entry.time === "number" &&
+    Number.isSafeInteger(entry.time) &&
+    entry.time % 60 === 0
+      ? entry.time / 60
+      : NaN;
+  return {
+    issueId,
+    userId: entry.user_id,
+    date: entry.date,
+    minutes,
+    comment: entry.comment,
+    activityId: entry.category_id,
+  };
+}
 export function timeEntryMismatches(
   entry: any,
   snapshot: SubmissionSnapshot,
 ): string[] {
-  if (!entry || typeof entry !== "object") {
-    return ["tarefa", "usuário", "data", "duração", "observação"];
-  }
-  const mismatches: string[] = [];
-  if (Number(entry.issue?.id) !== snapshot.issueId) mismatches.push("tarefa");
-  if (
-    entry.user?.id !== undefined &&
-    entry.user?.id !== null &&
-    Number(entry.user.id) !== snapshot.userId
-  )
-    mismatches.push("usuário");
-  if (
-    typeof entry.spent_on !== "string" ||
-    entry.spent_on.trim().slice(0, 10) !== snapshot.date
-  )
-    mismatches.push("data");
-  const hours = parseRemoteHours(entry.hours);
-  if (!Number.isFinite(hours) || Math.round(hours * 60) !== snapshot.minutes)
-    mismatches.push("duração");
-  if (
-    typeof entry.comments !== "string" ||
-    normalizeComment(entry.comments) !== normalizeComment(snapshot.comment)
-  )
-    mismatches.push("observação");
-  return mismatches;
+  const fields = canonicalRedmineTimeEntry(entry);
+  return fields
+    ? canonicalTimeEntryMismatches(fields, snapshot)
+    : [...CANONICAL_TIME_ENTRY_MISMATCHES];
+}
+export function businessmapTimeEntryMismatches(
+  entry: any,
+  snapshot: SubmissionSnapshot,
+): string[] {
+  const fields = canonicalBusinessmapTimeEntry(entry);
+  return fields
+    ? canonicalTimeEntryMismatches(fields, snapshot)
+    : [...CANONICAL_TIME_ENTRY_MISMATCHES];
 }
 export function matchesTimeEntry(
   entry: any,

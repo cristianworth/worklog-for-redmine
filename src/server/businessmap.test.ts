@@ -28,8 +28,8 @@ const sampleSnapshot = (
   entryId: "row-1",
   dayRevision: 1,
   catalogRevision: 1,
-  issueId: 2111,
-  projectId: 37,
+  issueId: 9001,
+  projectId: 77,
   userId: 42,
   scope: createHash("sha256")
     .update(JSON.stringify(["businessmap", config.baseUrl, 42]))
@@ -141,29 +141,29 @@ describe("Businessmap contract and validation", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
-          data: { card_id: 2111, title: "Card sintético", board_id: 37, section: 3 },
+          data: { card_id: 9001, title: "Card sintético", board_id: 77, section: 3 },
         }),
       )
-      .mockResolvedValueOnce(jsonResponse({ data: { name: "Quadro Orçamento" } }))
+      .mockResolvedValueOnce(jsonResponse({ data: { name: "Quadro Sintético" } }))
       .mockResolvedValueOnce(
         jsonResponse({
-          data: { card_id: 2112, title: "Card arquivado", board_id: 38, is_archived: 1, section: 5 },
+          data: { card_id: 9002, title: "Card arquivado", board_id: 78, is_archived: 1, section: 5 },
         }),
       )
       .mockResolvedValueOnce(jsonResponse({ error: "forbidden" }, 403));
 
     const client = createBusinessmapClient(config, request);
-    expect(await client.issue("2111")).toEqual({
-      id: 2111,
+    expect(await client.issue("9001")).toEqual({
+      id: 9001,
       subject: "Card sintético",
       status: { id: 3, name: "Em andamento" },
-      project: { id: 37, name: "Quadro Orçamento" },
+      project: { id: 77, name: "Quadro Sintético" },
     });
-    expect(await client.issue("2112")).toEqual({
-      id: 2112,
+    expect(await client.issue("9002")).toEqual({
+      id: 9002,
       subject: "Card arquivado",
       status: { id: 5, name: "Arquivado" },
-      project: { id: 38, name: "Quadro #38" },
+      project: { id: 78, name: "Quadro #78" },
     });
   });
 
@@ -178,7 +178,7 @@ describe("Businessmap contract and validation", () => {
       }),
     );
     const client = createBusinessmapClient(config, request);
-    expect(await client.availableActivities(37)).toEqual([
+    expect(await client.availableActivities(77)).toEqual([
       { id: 1, name: "Produto" },
       { id: 2, name: "Desenvolvimento" },
     ]);
@@ -210,7 +210,7 @@ describe("Businessmap contract and validation", () => {
           data: [
             {
               logged_time_id: 500,
-              card_id: 2111,
+              card_id: 9001,
               user_id: 42,
               category_id: 2,
               date: "2026-11-23",
@@ -226,7 +226,7 @@ describe("Businessmap contract and validation", () => {
           data: [
             {
               logged_time_id: 501,
-              card_id: 2111,
+              card_id: 9001,
               user_id: 42,
               category_id: 2,
               date: "2026-11-23",
@@ -263,13 +263,13 @@ describe("Businessmap contract and validation", () => {
       .mockResolvedValueOnce(
         jsonResponse({
           pagination: { all_pages: 2, current_page: 1, results_per_page: 1 },
-          data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+          data: [{ logged_time_id: 500, card_id: 9001, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
         }),
       )
       .mockResolvedValueOnce(
         jsonResponse({
           pagination: { all_pages: 2, current_page: 1, results_per_page: 1 },
-          data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+          data: [{ logged_time_id: 500, card_id: 9001, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
         }),
       );
     await expect(
@@ -282,13 +282,13 @@ describe("Businessmap contract and validation", () => {
       .mockResolvedValueOnce(
         jsonResponse({
           pagination: { all_pages: 2, current_page: 1, results_per_page: 1 },
-          data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+          data: [{ logged_time_id: 500, card_id: 9001, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
         }),
       )
       .mockResolvedValueOnce(
         jsonResponse({
           pagination: { all_pages: 3, current_page: 2, results_per_page: 1 },
-          data: [{ logged_time_id: 501, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+          data: [{ logged_time_id: 501, card_id: 9001, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
         }),
       );
     await expect(
@@ -320,7 +320,7 @@ describe("Businessmap contract and validation", () => {
       .mockResolvedValueOnce(
         jsonResponse({
           pagination: { all_pages: 2, current_page: 1, results_per_page: 200 },
-          data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+          data: [{ logged_time_id: 500, card_id: 9001, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
         }),
       );
     await expect(
@@ -333,7 +333,7 @@ describe("Businessmap contract and validation", () => {
       .mockResolvedValueOnce(
         jsonResponse({
           pagination: { all_pages: 2, current_page: 1, results_per_page: 1 },
-          data: [{ logged_time_id: 500, card_id: 2111, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
+          data: [{ logged_time_id: 500, card_id: 9001, user_id: 42, category_id: 1, date: "2026-11-23", time: 600, comment: "other" }],
         }),
       )
       .mockResolvedValueOnce(
@@ -462,7 +462,7 @@ describe("Businessmap contract and validation", () => {
     expect(String(url)).toBe("https://example.businessmap.test/api/v2/loggedTime");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(String(init?.body))).toEqual({
-      card_id: 2111,
+      card_id: 9001,
       date: "2026-11-23",
       time: 4500,
       category_id: 2,
@@ -516,7 +516,7 @@ describe("Businessmap contract and validation", () => {
       matchesBusinessmapTimeEntry(
         {
           logged_time_id: 90,
-          card_id: 2111,
+          card_id: 9001,
           user_id: 42,
           category_id: 2,
           date: "2026-11-23",
@@ -533,7 +533,7 @@ describe("Businessmap contract and validation", () => {
         jsonResponse({
           data: {
             logged_time_id: 90,
-            card_id: 2111,
+            card_id: 9001,
             user_id: 42,
             category_id: 2,
             date: "2026-11-23",
@@ -547,7 +547,7 @@ describe("Businessmap contract and validation", () => {
         jsonResponse({
           data: {
             logged_time_id: 90,
-            card_id: 2111,
+            card_id: 9001,
             user_id: 42,
             category_id: 1,
             date: "2026-11-23",
@@ -566,12 +566,59 @@ describe("Businessmap contract and validation", () => {
     expect(await client.inspectTimeEntry(90, snapshot)).toEqual({
       result: "different",
       createdAt: null,
+      mismatches: ["atividade"],
     });
     expect(await client.inspectTimeEntry(90, snapshot)).toEqual({
       result: "missing",
       createdAt: null,
     });
     expect(await client.deleteTimeEntry(90)).toBe("rejected");
+  });
+
+  it("matches a Businessmap entry through canonical comment normalization and reports exact diverging fields", async () => {
+    const snapshot = sampleSnapshot({
+      issueId: 9001,
+      userId: 77,
+      date: "2026-11-18",
+      activityId: 7,
+      activityName: "Atividade Sintética",
+      minutes: 100,
+      comment: "Tarefa fictícia; segundo trecho sintético; ",
+    });
+    const remoteEntry = {
+      logged_time_id: 7001,
+      card_id: 9001,
+      user_id: 77,
+      date: "2026-11-18",
+      time: 6000,
+      category_id: 7,
+      comment: "Tarefa fictícia; segundo trecho sintético;",
+      logged_at: "2026-11-18T18:53:09+00:00",
+    };
+    expect(matchesBusinessmapTimeEntry(remoteEntry, snapshot)).toBe(true);
+
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ data: remoteEntry }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: {
+            ...remoteEntry,
+            time: 5400,
+            comment: "Outro assunto sintético",
+          },
+        }),
+      );
+    const client = createBusinessmapClient(config, request);
+    expect(await client.inspectTimeEntry(7001, snapshot)).toEqual({
+      result: "matched",
+      createdAt: "2026-11-18T18:53:09.000Z",
+    });
+    expect(await client.inspectTimeEntry(7001, snapshot)).toEqual({
+      result: "different",
+      createdAt: "2026-11-18T18:53:09.000Z",
+      mismatches: ["duração", "observação"],
+    });
   });
 
   it("caches board names, paces before requests when per-minute quota is exhausted, and retries GET once on 429 without ever retrying POST", async () => {
@@ -582,11 +629,11 @@ describe("Businessmap contract and validation", () => {
     const snapshot = sampleSnapshot({ minutes: 60 });
     const request = vi
       .fn<typeof fetch>()
-      // Card 2111 -> board 37 (caches board name)
+      // Card 9001 -> board 77 (caches board name)
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            data: { card_id: 2111, title: "Card A", board_id: 37, section: 3 },
+            data: { card_id: 9001, title: "Card A", board_id: 77, section: 3 },
           }),
           {
             status: 200,
@@ -598,7 +645,7 @@ describe("Businessmap contract and validation", () => {
         ),
       )
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ data: { name: "Quadro Orçamento" } }), {
+        new Response(JSON.stringify({ data: { name: "Quadro Sintético" } }), {
           status: 200,
           headers: {
             "content-type": "application/json",
@@ -606,12 +653,12 @@ describe("Businessmap contract and validation", () => {
           },
         }),
       )
-      // Card 2112 on same board 37 -> should reuse cached board name (no second /boards/37 call!)
+      // Card 9002 on same board 77 -> should reuse cached board name (no second /boards/77 call!)
       // and reports remaining=1 to trigger pacing before next request.
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            data: { card_id: 2112, title: "Card B", board_id: 37, section: 3 },
+            data: { card_id: 9002, title: "Card B", board_id: 77, section: 3 },
           }),
           {
             status: 200,
@@ -650,11 +697,11 @@ describe("Businessmap contract and validation", () => {
       wait,
       now: () => 1_000_000,
     });
-    expect((await client.issue("2111")).project.name).toBe("Quadro Orçamento");
-    expect((await client.issue("2112")).project.name).toBe("Quadro Orçamento");
-    // Only 1 /boards/37 call for 2 cards on board 37!
+    expect((await client.issue("9001")).project.name).toBe("Quadro Sintético");
+    expect((await client.issue("9002")).project.name).toBe("Quadro Sintético");
+    // Only 1 /boards/77 call for 2 cards on board 77!
     expect(
-      request.mock.calls.filter(([u]) => String(u).includes("/boards/37")),
+      request.mock.calls.filter(([u]) => String(u).includes("/boards/77")),
     ).toHaveLength(1);
 
     expect(await client.check()).toEqual({ authenticated: true });
@@ -729,11 +776,11 @@ describe("Businessmap contract and validation", () => {
     clock += 10_000;
     // Cached account within 30s (no second /me call)
     expect((await client.account()).id).toBe(42);
-    expect(await client.availableActivities(37)).toEqual([
+    expect(await client.availableActivities(77)).toEqual([
       { id: 2, name: "Desenvolvimento" },
     ]);
     // Cached categories within 30s (no second /loggedTimeCategories call)
-    expect(await client.availableActivities(38)).toEqual([
+    expect(await client.availableActivities(78)).toEqual([
       { id: 2, name: "Desenvolvimento" },
     ]);
     expect(request).toHaveBeenCalledTimes(2);
