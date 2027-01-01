@@ -281,7 +281,9 @@ export function BatchReview({
                         : "Não enviado"
                       : record
                         ? hasVerificationProblem(record)
-                          ? "Apropriação a conferir"
+                          ? record.verification === "different" && record.remoteId
+                            ? "Apropriada com divergência"
+                            : "Apropriação a conferir"
                           : record.deletion && record.state !== "deleted" ? "Exclusão a conferir"
                             : (data.mode === "demo" ? demoSubmissionLabel : submissionLabel)[record.state]
                         : "Impedimento";
@@ -322,9 +324,9 @@ export function BatchReview({
                               </small>
                             )}
                           {record &&
-                            !["prepared", "confirmed", "existing"].includes(
+                            (!["prepared", "confirmed", "existing"].includes(
                               record.state,
-                            ) && (
+                            ) || hasVerificationProblem(record)) && (
                               <p className="settings-note">
                                 {record.message}{record.state !== "deleted" && (batch.state !== "interrupted" || item.error || record.deletion || !["uncertain", "sending"].includes(record.state)) && " Use Ver resultado na linha para conferir sem reenviar."}
                               </p>

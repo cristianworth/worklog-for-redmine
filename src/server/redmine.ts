@@ -3,6 +3,7 @@ import { formatDuration } from "../shared/worklogs";
 import {
   matchesTimeEntry,
   receiptTimestamp,
+  timeEntryMismatches,
   type SubmissionSnapshot,
 } from "../shared/submissions";
 import { certificateExceptionRequest } from "./redmine-transport";
@@ -351,6 +352,7 @@ export function createRedmineClient(
     ): Promise<{
       result: "matched" | "missing" | "different";
       createdAt: string | null;
+      mismatches?: string[];
     }> {
       if (!positiveId(id))
         throw new RedmineError(
@@ -364,11 +366,11 @@ export function createRedmineClient(
             "invalid_response",
             "A resposta não confirmou o registro consultado.",
           );
+        const mismatches = timeEntryMismatches(data.time_entry, snapshot);
         return {
-          result: matchesTimeEntry(data.time_entry, snapshot)
-            ? "matched"
-            : "different",
+          result: mismatches.length === 0 ? "matched" : "different",
           createdAt: receiptTimestamp(data.time_entry.created_on),
+          ...(mismatches.length ? { mismatches } : {}),
         };
       } catch (error) {
         if (error instanceof RedmineError && error.code === "not_found")

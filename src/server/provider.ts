@@ -61,6 +61,7 @@ export interface ProviderAccount {
 export interface TimeEntryInspection {
   result: "matched" | "missing" | "different";
   createdAt: string | null;
+  mismatches?: string[];
 }
 
 export interface TimeEntryCreationResult {

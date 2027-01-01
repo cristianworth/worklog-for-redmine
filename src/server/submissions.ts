@@ -319,9 +319,23 @@ export function createSubmissionService(
           state: "confirmed",
           remoteId,
           remoteCreatedAt: check.createdAt,
+          verification: "matched",
+          verificationMismatches: null,
           message:
             `Resultado conferido no ${providerLabel}. Horas confirmadas; status mantido.`,
         });
+      if (check.result === "different") {
+        const mismatches = check.mismatches?.length ? check.mismatches : null;
+        return store.finishSubmission(id, {
+          state: "existing",
+          remoteId,
+          remoteCreatedAt: check.createdAt,
+          verification: "different",
+          verificationMismatches: mismatches,
+          message:
+            `A tarefa já foi apropriada no ${providerLabel} (#${remoteId}), mas há divergência em: ${mismatches ? mismatches.join(", ") : "campos do lançamento"}. O reenvio continua bloqueado.`,
+        });
+      }
     }
     return store.finishSubmission(id, {
       state: "uncertain",
